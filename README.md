@@ -1,0 +1,43 @@
+# Copiloto de Atendimento
+
+Projeto de estudo: um copiloto de IA para o **atendente humano**. Ele recebe a mensagem do cliente, busca nas políticas internas (RAG), consulta sistemas via tool calling e sugere uma resposta com as fontes citadas. Quando o atendimento termina, um pipeline assíncrono gera resumo e classificação.
+
+Stack: Python 3.12, FastAPI, Postgres + pgvector, AWS Bedrock, AWS CDK.
+
+## Arquitetura alvo
+
+```
+Atendente (React)
+   │
+API Gateway ──► ECS Fargate (FastAPI)
+                  ├─► Bedrock (chat + tool calling)
+                  ├─► RDS Postgres + pgvector (base de conhecimento)
+                  ├─► DynamoDB (estado da conversa)
+                  └─► EventBridge "atendimento.encerrado"
+                           └─► SQS (+DLQ) ──► Lambda: resumo/classificação ──► DynamoDB
+
+S3 (upload de docs) ──► Lambda: chunk + embed ──► pgvector
+CloudWatch: logs estruturados, métricas (latência, tokens, custo), alarmes
+```
+
+## Rodando local
+
+```bash
+cp .env.example .env
+docker compose up -d
+uv sync
+uv run uvicorn copiloto.main:app --reload
+```
+
+Checks:
+
+```bash
+uv run pytest
+uv run ruff check . && uv run ruff format --check .
+uv run mypy src
+```
+
+## Andamento e decisões
+
+- Roadmap e progresso: [`TODO.md`](TODO.md)
+- Decisões de arquitetura: [`docs/adr/`](docs/adr/)
