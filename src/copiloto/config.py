@@ -1,5 +1,7 @@
 from functools import lru_cache
+from typing import Literal
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -11,6 +13,12 @@ class Settings(BaseSettings):
     bedrock_chat_model_id: str = ""  # definir via .env (ID do console do Bedrock)
     bedrock_embed_model_id: str = "amazon.titan-embed-text-v2:0"
     database_url: str = "postgresql://copiloto:copiloto@localhost:5432/copiloto"
+
+    # LLM via API da Anthropic (ADR 0003). A chave vem do .env e nunca vai para o git.
+    anthropic_api_key: SecretStr = SecretStr("")
+    llm_model: str = "claude-haiku-5-5"
+    llm_max_tokens: int = 512
+    llm_effort: Literal["low", "medium", "high", "xhigh", "max"] = "low"
 
 
 @lru_cache
