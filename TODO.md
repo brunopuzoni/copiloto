@@ -7,12 +7,15 @@ Roadmap de estudo, uma fase por vez. Cada fase termina com algo demonstrável e,
 - [x] Conta AWS: MFA no root, Budget com alertas, Cost Anomaly Detection
 - [x] IAM Identity Center + AWS CLI via SSO (profile `copiloto`, us-east-1)
 - [ ] Liberação do Bedrock pelo suporte (case aberto) e primeira chamada `converse` funcionando
+- [ ] Conta Anthropic: créditos mínimos, recarga automática desligada, limite mensal e API key do workspace `copiloto` no `.env` ([ADR 0003](docs/adr/0003-anthropic-api-enquanto-bedrock-bloqueado.md))
+- [ ] Primeira chamada ao `claude-haiku-5-5` via `llm.py`, logando tokens e custo
 
-## Fase 1: RAG com Bedrock e banco local
+## Fase 1: RAG com banco local (LLM via Anthropic até o Bedrock liberar)
 - [ ] Docs de exemplo em `data/docs/` (políticas públicas, por exemplo regras de contestação e termos de cartão, ou docs sintéticos; **nada de dados reais**)
-- [ ] `EmbeddingProvider` e `ChatProvider` como `typing.Protocol`, com implementação Bedrock e uma fake para testes
+- [ ] `EmbeddingProvider` e `ChatProvider` como `typing.Protocol`: chat com Anthropic, embeddings locais com `fastembed` e fakes para testes; implementação Bedrock quando o case for liberado
+- [ ] `ANTHROPIC_API_KEY` como `SecretStr` no `Settings`, passada explicitamente ao `anthropic.Anthropic(api_key=...)` (mesmo motivo do item abaixo)
 - [ ] Ler `AWS_PROFILE` no `Settings` e usar em `boto3.Session(profile_name=...)`: o pydantic-settings lê o `.env`, mas não exporta para o ambiente, então o boto3 não vê essa variável sozinho
-- [ ] Ingestão: parse → chunking (testar tamanho e overlap) → embeddings no Bedrock → pgvector
+- [ ] Ingestão: parse → chunking (testar tamanho e overlap) → embeddings (`fastembed` local) → pgvector
 - [ ] Modelar tabela de chunks + índice (HNSW vs IVFFlat: anotar num ADR)
 - [ ] `POST /sugestao`: busca top-k → prompt com contexto → resposta **com citações**
 - [ ] Busca híbrida (vetor + full-text do Postgres) e comparar
@@ -48,3 +51,4 @@ Roadmap de estudo, uma fase por vez. Cada fase termina com algo demonstrável e,
 - Lambda, DynamoDB on-demand e SQS têm cota "always free", que vale mesmo em conta antiga.
 - NAT Gateway, ALB e RDS ligados 24/7 são o que mais pesa. Use `cdk destroy` no fim do dia.
 - Bedrock em volume de estudo custa centavos; mesmo assim, logar tokens desde o início.
+- API da Anthropic: pré-pago sem recarga automática e limite mensal no Console. Haiku 5.5 a US$ 0,10 / 0,50 por MTok de entrada/saída (2026-11-26).

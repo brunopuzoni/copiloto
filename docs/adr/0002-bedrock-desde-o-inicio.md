@@ -1,6 +1,6 @@
 # ADR 0002: Bedrock desde a Fase 1, infra local até a Fase 3
 
-- Status: aceito
+- Status: aceito; provedor de LLM e embeddings alterado temporariamente pelo [ADR 0003](0003-anthropic-api-enquanto-bedrock-bloqueado.md)
 - Data: 2026-11-21
 
 ## Contexto
