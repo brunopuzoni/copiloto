@@ -3,24 +3,27 @@
 Roadmap de estudo, uma fase por vez. Cada fase termina com algo demonstrável e, quando houver decisão, um ADR em [`docs/adr/`](docs/adr/).
 
 ## Fase 0: Python + AWS
-- [ ] Um endpoint novo com pydantic de entrada/saída e testes
+- [x] Um endpoint novo com pydantic de entrada/saída e testes (`POST /sugestao`, ainda sem RAG)
 - [x] Conta AWS: MFA no root, Budget com alertas, Cost Anomaly Detection
 - [x] IAM Identity Center + AWS CLI via SSO (profile `copiloto`, us-east-1)
+- [x] CI no GitHub Actions: ruff, mypy e pytest com uv a cada push e PR, sem secrets
 - [ ] Liberação do Bedrock pelo suporte (case aberto) e primeira chamada `converse` funcionando
-- [ ] Conta Anthropic: créditos mínimos, recarga automática desligada, limite mensal e API key do workspace `copiloto` no `.env` ([ADR 0003](docs/adr/0003-anthropic-api-enquanto-bedrock-bloqueado.md))
-- [ ] Primeira chamada ao `claude-haiku-5-5` via `llm.py`, logando tokens e custo
+- [x] Conta Anthropic: créditos mínimos, recarga automática desligada, limite mensal e API key do workspace `copiloto` no `.env` ([ADR 0003](docs/adr/0003-anthropic-api-enquanto-bedrock-bloqueado.md))
+- [x] Primeira chamada ao `claude-haiku-5-5` via `llm.py`, logando tokens e custo
 
 ## Fase 1: RAG com banco local (LLM via Anthropic até o Bedrock liberar)
 - [ ] Docs de exemplo em `data/docs/` (políticas públicas, por exemplo regras de contestação e termos de cartão, ou docs sintéticos; **nada de dados reais**)
-- [ ] `EmbeddingProvider` e `ChatProvider` como `typing.Protocol`: chat com Anthropic, embeddings locais com `fastembed` e fakes para testes; implementação Bedrock quando o case for liberado
-- [ ] `ANTHROPIC_API_KEY` como `SecretStr` no `Settings`, passada explicitamente ao `anthropic.Anthropic(api_key=...)` (mesmo motivo do item abaixo)
+- [x] `ChatProvider` como `typing.Protocol`, com `AnthropicChat` e `FakeChat` para testes
+- [ ] `EmbeddingProvider` como `typing.Protocol`, com embeddings locais (`fastembed`) e fake para testes
+- [ ] Implementações Bedrock (chat e embeddings) quando o case for liberado
+- [x] `ANTHROPIC_API_KEY` como `SecretStr` no `Settings`, passada explicitamente ao `anthropic.Anthropic(api_key=...)` (mesmo motivo do item abaixo)
 - [ ] Ler `AWS_PROFILE` no `Settings` e usar em `boto3.Session(profile_name=...)`: o pydantic-settings lê o `.env`, mas não exporta para o ambiente, então o boto3 não vê essa variável sozinho
 - [ ] Ingestão: parse → chunking (testar tamanho e overlap) → embeddings (`fastembed` local) → pgvector
 - [ ] Modelar tabela de chunks + índice (HNSW vs IVFFlat: anotar num ADR)
 - [ ] `POST /sugestao`: busca top-k → prompt com contexto → resposta **com citações**
 - [ ] Busca híbrida (vetor + full-text do Postgres) e comparar
 - [ ] Python idiomático: async, typing estrito, pydantic, DI do FastAPI, pytest com fixtures
-- [ ] Logar tokens e custo desde a primeira chamada
+- [x] Logar tokens e custo desde a primeira chamada
 
 ## Fase 2: Agente, tools e evals
 - [ ] Tool calling via Bedrock Converse API com sistemas mock (`consultar_contestacao`, `consultar_cartao`)
