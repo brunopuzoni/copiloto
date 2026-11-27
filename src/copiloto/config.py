@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     llm_max_tokens: int = 512
     llm_effort: Literal["low", "medium", "high", "xhigh", "max"] = "low"
 
+    # Embeddings locais com fastembed (ADR 0003). Multilíngue, 384 dimensões, ~220 MB.
+    embed_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+
 
 @lru_cache
 def get_settings() -> Settings:
