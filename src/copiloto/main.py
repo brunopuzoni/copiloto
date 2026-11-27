@@ -4,8 +4,10 @@ from fastapi import Depends, FastAPI
 from pydantic import BaseModel, Field
 
 from copiloto.config import Settings, get_settings
+from copiloto.embeddings import get_fastembed_provider
 from copiloto.llm import ChatProvider, build_chat
 from copiloto.prompts import SUGESTAO_SYSTEM
+from copiloto.rag import PgRetriever, Retriever, build_user_prompt, cited_numbers
 
 app = FastAPI(title="Copiloto de Atendimento", version="0.1.0")
 
@@ -19,6 +21,15 @@ def get_chat(settings: Annotated[Settings, Depends(get_settings)]) -> ChatProvid
     return build_chat(settings)
 
 
+def get_retriever(settings: Annotated[Settings, Depends(get_settings)]) -> Retriever:
+    # O modelo de embedding fica em cache (lru_cache): carrega uma vez só por processo.
+    return PgRetriever(
+        embedder=get_fastembed_provider(settings.embed_model),
+        database_url=settings.database_url,
+        embed_model=settings.embed_model,
+    )
+
+
 class SugestaoRequest(BaseModel):
     # max_length limita o tamanho do prompt e, por tabela, o custo de cada chamada.
     mensagem_cliente: str = Field(min_length=1, max_length=4000)
@@ -30,18 +41,45 @@ class Uso(BaseModel):
     custo_usd: float
 
 
+class Fonte(BaseModel):
+    numero: int
+    doc_id: str
+    titulo: str
+    secao: str
+    score: float
+    citada: bool  # o modelo usou [numero] na sugestão?
+
+
 class SugestaoResponse(BaseModel):
     sugestao: str
+    fontes: list[Fonte]
     uso: Uso
 
 
 @app.post("/sugestao")
 def sugestao(
-    body: SugestaoRequest, chat: Annotated[ChatProvider, Depends(get_chat)]
+    body: SugestaoRequest,
+    chat: Annotated[ChatProvider, Depends(get_chat)],
+    retriever: Annotated[Retriever, Depends(get_retriever)],
 ) -> SugestaoResponse:
-    result = chat.complete(system=SUGESTAO_SYSTEM, user=body.mensagem_cliente)
+    trechos = retriever.retrieve(body.mensagem_cliente)
+    result = chat.complete(
+        system=SUGESTAO_SYSTEM, user=build_user_prompt(body.mensagem_cliente, trechos)
+    )
+    citadas = cited_numbers(result.text, len(trechos))
     return SugestaoResponse(
         sugestao=result.text,
+        fontes=[
+            Fonte(
+                numero=n,
+                doc_id=t.doc_id,
+                titulo=t.title,
+                secao=t.section,
+                score=round(t.score, 3),
+                citada=n in citadas,
+            )
+            for n, t in enumerate(trechos, start=1)
+        ],
         uso=Uso(
             input_tokens=result.input_tokens,
             output_tokens=result.output_tokens,
