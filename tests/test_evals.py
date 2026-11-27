@@ -1,7 +1,7 @@
 import re
 from pathlib import Path
 
-from copiloto.chunking import load_documents
+from copiloto.chunking import chunk_by_section, load_documents
 from copiloto.evals import Caso, avaliar_caso, load_golden
 from copiloto.llm import ChatResult
 from copiloto.rag import SugestaoGerada, SugestaoModelo
@@ -23,17 +23,24 @@ def gerada(resposta: str, confirmar: list[str], citadas: set[int]) -> SugestaoGe
 
 def test_golden_set_is_consistent_with_the_documents() -> None:
     casos = load_golden(ROOT / "data" / "eval" / "golden.jsonl")
-    doc_ids = {d.doc_id for d in load_documents(ROOT / "data" / "docs")}
+    secoes = {
+        (c.doc_id, c.section)
+        for d in load_documents(ROOT / "data" / "docs")
+        for c in chunk_by_section(d)
+    }
+    doc_ids = {doc_id for doc_id, _ in secoes}
 
     assert len({c.id for c in casos}) == len(casos)
     for caso in casos:
         assert caso.doc_esperado is None or caso.doc_esperado in doc_ids
+        for secao in caso.secoes_esperadas:
+            assert (caso.doc_esperado, secao) in secoes, f"{caso.id}: seção {secao!r} não existe"
         for fato in caso.fatos:
             re.compile(fato)
 
 
 def test_case_passes_when_expected_doc_is_cited_with_the_facts() -> None:
-    caso = Caso("x", "perdi o cartão", "POL-CART-006", ["R\\$ ?15"])
+    caso = Caso("x", "perdi o cartão", "POL-CART-006", ["Outras tarifas"], ["R\\$ ?15"])
 
     r = avaliar_caso(caso, gerada("Custa R$ 15 [2].", [], {2}))
 
@@ -42,7 +49,7 @@ def test_case_passes_when_expected_doc_is_cited_with_the_facts() -> None:
 
 
 def test_case_fails_when_expected_doc_was_retrieved_but_not_cited() -> None:
-    caso = Caso("x", "perdi o cartão", "POL-CART-006", ["R\\$ ?15", "gratuit"])
+    caso = Caso("x", "perdi o cartão", "POL-CART-006", [], ["R\\$ ?15", "gratuit"])
 
     r = avaliar_caso(caso, gerada("Custa R$ 15 [1].", [], {1}))
 
@@ -53,7 +60,16 @@ def test_case_fails_when_expected_doc_was_retrieved_but_not_cited() -> None:
 
 
 def test_out_of_scope_case_needs_something_to_confirm() -> None:
-    caso = Caso("x", "rendimento da poupança?", None, [])
+    caso = Caso("x", "rendimento da poupança?", None, [], [])
 
     assert avaliar_caso(caso, gerada("Vou verificar.", ["Confirmar a taxa."], set())).passou
     assert not avaliar_caso(caso, gerada("Rende 6% ao ano.", [], set())).passou
+
+
+def test_right_document_without_the_expected_section_is_not_retrieved() -> None:
+    caso = Caso("x", "anuidade gold", "POL-CART-006", ["Anuidade"], [])
+
+    r = avaliar_caso(caso, gerada("Não encontrei [2].", [], {2}))
+
+    assert not r.recuperou
+    assert r.secoes_faltando == ["Anuidade"]

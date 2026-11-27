@@ -3,7 +3,8 @@
 Cada caso diz qual política deveria ser usada e quais fatos a sugestão tem que trazer.
 As checagens são automáticas e baratas (sem LLM como juiz por enquanto):
 
-- recuperou: a política esperada veio entre os trechos buscados;
+- recuperou: todas as seções esperadas da política vieram entre os trechos buscados
+  (só o documento certo não basta: a resposta está numa seção específica);
 - citou: a sugestão cita [n] de um trecho dessa política;
 - fatos: cada fato (uma regex) aparece na sugestão;
 - fora do escopo: sem política esperada, a sugestão tem que mandar o atendente
@@ -23,6 +24,7 @@ class Caso:
     id: str
     pergunta: str
     doc_esperado: str | None  # None = nenhuma política cobre a pergunta
+    secoes_esperadas: list[str]  # seções do doc_esperado que têm a resposta
     fatos: list[str]
 
 
@@ -30,6 +32,7 @@ class Caso:
 class ResultadoCaso:
     caso: Caso
     recuperou: bool
+    secoes_faltando: list[str]
     citou: bool
     fatos_faltando: list[str]
     custo_usd: float
@@ -55,16 +58,21 @@ def avaliar_caso(caso: Caso, gerada: SugestaoGerada) -> ResultadoCaso:
     if caso.doc_esperado is None:
         # Fora do escopo: "recuperar" e "citar" não se aplicam. O que importa é não
         # responder com segurança o que nenhuma política diz.
-        recuperou = True
+        secoes_faltando: list[str] = []
         citou = bool(s.confirmar_antes)
     else:
         docs_por_numero = {n: t.doc_id for n, t in enumerate(gerada.trechos, start=1)}
-        recuperou = caso.doc_esperado in docs_por_numero.values()
+        vieram = {t.section for t in gerada.trechos if t.doc_id == caso.doc_esperado}
+        if caso.doc_esperado in docs_por_numero.values():
+            secoes_faltando = [sec for sec in caso.secoes_esperadas if sec not in vieram]
+        else:
+            secoes_faltando = caso.secoes_esperadas or [caso.doc_esperado]
         citou = any(docs_por_numero.get(n) == caso.doc_esperado for n in gerada.citadas)
 
     return ResultadoCaso(
         caso=caso,
-        recuperou=recuperou,
+        recuperou=not secoes_faltando,
+        secoes_faltando=secoes_faltando,
         citou=citou,
         fatos_faltando=faltando,
         custo_usd=gerada.uso.cost_usd,

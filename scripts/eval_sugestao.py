@@ -1,13 +1,15 @@
 """Roda o golden set pelo mesmo fluxo do /sugestao, com o modelo de verdade.
 
-Gasta tokens: com 14 casos sai por volta de US$ 0,004.
+Gasta tokens: com 14 casos e k=3 sai por volta de US$ 0,004.
+Cada rodada é salva em data/eval/runs/ (fora do git) para comparar com as anteriores.
 
-Uso: uv run python scripts/eval_sugestao.py [--verbose] [--out resultado.json]
+Uso: uv run python scripts/eval_sugestao.py [--k 5] [--verbose]
 """
 
+import argparse
 import json
-import sys
 from dataclasses import asdict
+from datetime import datetime
 from pathlib import Path
 
 from copiloto.config import get_settings
@@ -16,7 +18,7 @@ from copiloto.evals import ResultadoCaso, avaliar_caso, load_golden
 from copiloto.llm import LLMOutputError, build_chat
 from copiloto.rag import PgRetriever, sugerir
 
-GOLDEN = Path(__file__).resolve().parent.parent / "data" / "eval" / "golden.jsonl"
+EVAL_DIR = Path(__file__).resolve().parent.parent / "data" / "eval"
 
 
 def marca(ok: bool) -> str:
@@ -24,10 +26,12 @@ def marca(ok: bool) -> str:
 
 
 def main() -> None:
-    verbose = "--verbose" in sys.argv
-    out = Path(sys.argv[sys.argv.index("--out") + 1]) if "--out" in sys.argv else None
-
     settings = get_settings()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--k", type=int, default=settings.rag_k, help="trechos por pergunta")
+    parser.add_argument("--verbose", action="store_true", help="mostra os casos que falharam")
+    args = parser.parse_args()
+
     chat = build_chat(settings)
     retriever = PgRetriever(
         embedder=get_fastembed_provider(settings.embed_model),
@@ -35,40 +39,46 @@ def main() -> None:
         embed_model=settings.embed_model,
     )
 
-    casos = load_golden(GOLDEN)
+    casos = load_golden(EVAL_DIR / "golden.jsonl")
     resultados: list[ResultadoCaso] = []
     registros: list[dict[str, object]] = []
-    print(f"{'caso':<28} recup citou fatos")
+    print(f"k={args.k}\n{'caso':<28} recup citou fatos")
     for caso in casos:
         try:
-            gerada = sugerir(caso.pergunta, chat, retriever)
+            gerada = sugerir(caso.pergunta, chat, retriever, args.k)
         except LLMOutputError as exc:
             print(f"{caso.id:<28} erro: {exc}")
             continue
         r = avaliar_caso(caso, gerada)
         resultados.append(r)
-        registros.append({**asdict(r), "sugestao": gerada.sugestao.model_dump()})
+        trechos = [f"{t.doc_id} > {t.section}" for t in gerada.trechos]
+        registros.append(
+            {**asdict(r), "trechos": trechos, "sugestao": gerada.sugestao.model_dump()}
+        )
         fatos = marca(not r.fatos_faltando)
         print(f"{caso.id:<28} {marca(r.recuperou)}   {marca(r.citou)}   {fatos}")
-        if verbose and not r.passou:
+        if args.verbose and not r.passou:
             print(f"    resposta: {gerada.sugestao.resposta_cliente}")
             print(f"    confirmar: {gerada.sugestao.confirmar_antes}")
-            print(f"    trechos: {[t.doc_id + ' > ' + t.section for t in gerada.trechos]}")
+            print(f"    trechos: {trechos}")
+            if r.secoes_faltando:
+                print(f"    seções faltando: {r.secoes_faltando}")
             if r.fatos_faltando:
                 print(f"    fatos faltando: {r.fatos_faltando}")
 
     total = len(casos)
-    passou = sum(r.passou for r in resultados)
     custo = sum(r.custo_usd for r in resultados)
-    print(f"\npassou: {passou}/{total}")
+    print(f"\npassou: {sum(r.passou for r in resultados)}/{total}")
     print(f"  recuperou: {sum(r.recuperou for r in resultados)}/{total}")
     print(f"  citou:     {sum(r.citou for r in resultados)}/{total}")
     print(f"  fatos:     {sum(not r.fatos_faltando for r in resultados)}/{total}")
-    print(f"custo: US$ {custo:.6f}")
+    print(f"custo: US$ {custo:.6f} ({len(resultados)} chamadas)")
 
-    if out:
-        out.write_text(json.dumps(registros, ensure_ascii=False, indent=2), encoding="utf-8")
-        print(f"resultado salvo em {out}")
+    runs = EVAL_DIR / "runs"
+    runs.mkdir(exist_ok=True)
+    out = runs / f"{datetime.now():%Y%m%d-%H%M%S}-k{args.k}.json"
+    out.write_text(json.dumps(registros, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"resultado salvo em {out.relative_to(EVAL_DIR.parent.parent)}")
 
 
 if __name__ == "__main__":

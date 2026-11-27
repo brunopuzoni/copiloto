@@ -98,12 +98,14 @@ class SugestaoGerada:
     uso: ChatResult
 
 
-def sugerir(mensagem_cliente: str, chat: ChatProvider, retriever: Retriever) -> SugestaoGerada:
+def sugerir(
+    mensagem_cliente: str, chat: ChatProvider, retriever: Retriever, k: int = DEFAULT_K
+) -> SugestaoGerada:
     """O fluxo inteiro do RAG: busca, monta o prompt, chama o modelo e acha as citações.
 
     Fica fora da rota para o script de avaliação rodar exatamente o mesmo caminho.
     """
-    trechos = retriever.retrieve(mensagem_cliente)
+    trechos = retriever.retrieve(mensagem_cliente, k)
     result = chat.complete_structured(
         system=SUGESTAO_SYSTEM,
         user=build_user_prompt(mensagem_cliente, trechos),

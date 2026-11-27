@@ -17,3 +17,6 @@ wheels/
 
 # CDK
 cdk.out/
+
+# Eval runs (local results, compared between runs)
+data/eval/runs/
