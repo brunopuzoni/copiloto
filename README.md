@@ -23,10 +23,18 @@ CloudWatch: logs estruturados, métricas (latência, tokens, custo), alarmes
 ## Rodando local
 
 ```bash
-cp .env.example .env
-docker compose up -d
+cp .env.example .env          # e preencha ANTHROPIC_API_KEY
+docker compose up -d          # Postgres com pgvector
 uv sync
+uv run python scripts/ingest.py   # carrega data/docs/ no pgvector
 uv run uvicorn copiloto.main:app --reload
+```
+
+Pedindo uma sugestão:
+
+```bash
+curl -s localhost:8000/sugestao -H 'content-type: application/json' \
+  -d '{"mensagem_cliente": "perdi meu cartão, quanto custa outro?"}' | uv run python -m json.tool --no-ensure-ascii
 ```
 
 Checks:
@@ -34,7 +42,13 @@ Checks:
 ```bash
 uv run pytest
 uv run ruff check . && uv run ruff format --check .
-uv run mypy src
+uv run mypy src tests scripts
+```
+
+Avaliação com o golden set (chama o modelo de verdade, uns US$ 0,004 por rodada):
+
+```bash
+uv run python scripts/eval_sugestao.py --verbose
 ```
 
 ## Andamento e decisões

@@ -12,16 +12,24 @@ Roadmap de estudo, uma fase por vez. Cada fase termina com algo demonstrável e,
 - [x] Primeira chamada ao `claude-haiku-5-5` via `llm.py`, logando tokens e custo
 
 ## Fase 1: RAG com banco local (LLM via Anthropic até o Bedrock liberar)
-- [ ] Docs de exemplo em `data/docs/` (políticas públicas, por exemplo regras de contestação e termos de cartão, ou docs sintéticos; **nada de dados reais**)
+- [x] Docs de exemplo em `data/docs/`: 6 políticas fictícias de cartão do "Banco Exemplo", sem dados reais
 - [x] `ChatProvider` como `typing.Protocol`, com `AnthropicChat` e `FakeChat` para testes
-- [ ] `EmbeddingProvider` como `typing.Protocol`, com embeddings locais (`fastembed`) e fake para testes
+- [x] `EmbeddingProvider` como `typing.Protocol`, com embeddings locais (`fastembed`) e fake para testes
 - [ ] Implementações Bedrock (chat e embeddings) quando o case for liberado
 - [x] `ANTHROPIC_API_KEY` como `SecretStr` no `Settings`, passada explicitamente ao `anthropic.Anthropic(api_key=...)` (mesmo motivo do item abaixo)
 - [ ] Ler `AWS_PROFILE` no `Settings` e usar em `boto3.Session(profile_name=...)`: o pydantic-settings lê o `.env`, mas não exporta para o ambiente, então o boto3 não vê essa variável sozinho
-- [ ] Ingestão: parse → chunking (testar tamanho e overlap) → embeddings (`fastembed` local) → pgvector
-- [ ] Modelar tabela de chunks + índice (HNSW vs IVFFlat: anotar num ADR)
-- [ ] `POST /sugestao`: busca top-k → prompt com contexto → resposta **com citações**
-- [ ] Busca híbrida (vetor + full-text do Postgres) e comparar
+- [x] Ingestão: parse → chunking → embeddings (`fastembed` local) → pgvector, idempotente (`scripts/ingest.py`)
+- [x] Comparar chunking por seção e tamanho fixo (`scripts/compare_chunking.py`): ficou por seção ([ADR 0004](docs/adr/0004-rag-fase-1.md))
+- [x] Tabela `chunks` + índice HNSW (`vector_cosine_ops`), filtrando por `embed_model`
+- [ ] Comparar HNSW e IVFFlat de verdade, com volume suficiente para o índice ser usado (hoje, com 29 linhas, a busca é exata)
+- [x] `POST /sugestao`: busca top-k → prompt com trechos numerados → resposta **com citações** `[n]` e lista de fontes (`citada` por trecho)
+- [x] Saída estruturada (`messages.parse` + Pydantic): `resposta_cliente` separado de `confirmar_antes`; saída inválida vira 502
+- [x] `k` configurável (`RAG_K`), padrão 5 escolhido com o golden set: 12/14 contra 10/14 com k=3, custo +13%
+- [ ] Busca híbrida (vetor + full-text do Postgres) e comparar com o golden set. Casos que falham hoje: `isencao-anuidade-gold` (tabela) e `produto-nao-chegou` (seção "Prazos")
+- [ ] Tabelas das políticas como frases no chunking (embedding de tabela Markdown é fraco)
+- [ ] Erros da API da Anthropic na rota (sem crédito, 429, timeout): hoje viram 500
+- [ ] Prompt caching do system prompt + schema (~600 tokens fixos por chamada desde a saída estruturada)
+- [ ] Pool de conexões do Postgres (hoje abre uma conexão por pergunta)
 - [ ] Python idiomático: async, typing estrito, pydantic, DI do FastAPI, pytest com fixtures
 - [x] Logar tokens e custo desde a primeira chamada
 
@@ -29,7 +37,9 @@ Roadmap de estudo, uma fase por vez. Cada fase termina com algo demonstrável e,
 - [ ] Tool calling via Bedrock Converse API com sistemas mock (`consultar_contestacao`, `consultar_cartao`)
 - [ ] Padrão "LLM extrai, regras decidem": a tool retorna dado estruturado e uma regra determinística decide
 - [ ] Guardrails próprios: mascarar PII, recusar fora de escopo
-- [ ] Golden set (~30 casos) + métricas: recall@k do retrieval, fidelidade e relevância (LLM-as-judge)
+- [x] Golden set inicial: 14 casos em `data/eval/golden.jsonl` (2 fora do escopo) e checagens determinísticas: seção recuperada, citação e fatos por regex (`scripts/eval_sugestao.py`, resultados em `data/eval/runs/`)
+- [ ] Crescer o golden set para ~30 casos (com 14, 1 caso = 7 pontos percentuais, e a variação do modelo já muda 1 caso entre rodadas)
+- [ ] Métricas com LLM-as-judge: fidelidade e relevância, quando as checagens por regex não bastarem
 - [ ] Evals no CI com limiar mínimo (golden set completo em job manual, para controlar custo)
 - [ ] (Opcional) Qdrant no Docker comparado ao pgvector com o golden set
 
