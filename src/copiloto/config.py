@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     embed_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
     # Quantos trechos a busca manda para o modelo. Mais trechos: mais chance de achar
     # a seção certa, mas mais tokens de entrada e mais ruído no prompt.
-    rag_k: int = 3
+    rag_k: int = 5  # medido com o golden set (ADR 0004)
 
 
 @lru_cache
