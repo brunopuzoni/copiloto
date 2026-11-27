@@ -1,3 +1,3 @@
 CREATE EXTENSION IF NOT EXISTS vector;
--- A tabela de chunks fica pra Fase 1: decidir dimensão do embedding,
--- metadados (fonte, seção) e índice (HNSW vs IVFFlat) faz parte do estudo.
+-- A tabela chunks não fica aqui: é criada por copiloto.store.ensure_schema, porque a
+-- dimensão do vetor depende do modelo de embedding configurado (hoje 384).
