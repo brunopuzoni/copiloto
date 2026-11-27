@@ -1,0 +1,14 @@
+{"id": "contestar-fora-do-prazo", "pergunta": "faz 4 meses que apareceu uma compra estranha, ainda dá pra reclamar?", "doc_esperado": "POL-CART-001", "fatos": ["90 dias", "supervis"]}
+{"id": "credito-provisorio", "pergunta": "em quanto tempo o valor contestado volta pra fatura?", "doc_esperado": "POL-CART-001", "fatos": ["2 dias [uú]teis"]}
+{"id": "roubo-carteira", "pergunta": "me roubaram a carteira com o cartão dentro", "doc_esperado": "POL-CART-002", "fatos": ["bloque", "gratuit|gr[aá]tis|sem custo"]}
+{"id": "assinatura-cartao-novo", "pergunta": "troquei de cartão e a assinatura do streaming parou de ser paga", "doc_esperado": "POL-CART-002", "fatos": ["atualiz"]}
+{"id": "produto-nao-chegou", "pergunta": "o celular que o cliente comprou nunca chegou", "doc_esperado": "POL-CART-003", "fatos": ["loja|estabelecimento", "15 dias"]}
+{"id": "servico-nao-prestado", "pergunta": "a academia fechou e continua cobrando, a loja não responde", "doc_esperado": "POL-CART-003", "fatos": ["comprova"]}
+{"id": "prazo-estorno", "pergunta": "quanto tempo demora pra devolverem o dinheiro de uma compra cancelada?", "doc_esperado": "POL-CART-004", "fatos": ["2 faturas|60 dias|10 dias [uú]teis"]}
+{"id": "cobranca-em-dobro", "pergunta": "a mesma compra veio duas vezes na fatura", "doc_esperado": "POL-CART-004", "fatos": ["2 dias [uú]teis"]}
+{"id": "novo-pedido-limite", "pergunta": "fui recusado no aumento de limite, quando posso pedir de novo?", "doc_esperado": "POL-CART-005", "fatos": ["90 dias"]}
+{"id": "limite-online", "pergunta": "a compra no site foi negada, mas eu tenho limite sobrando", "doc_esperado": "POL-CART-005", "fatos": ["online", "aplicativo|app"]}
+{"id": "isencao-anuidade-gold", "pergunta": "tem como não pagar a anuidade do cartão gold?", "doc_esperado": "POL-CART-006", "fatos": ["2\\.000"]}
+{"id": "saque-exterior", "pergunta": "quanto custa sacar dinheiro no exterior com o crédito?", "doc_esperado": "POL-CART-006", "fatos": ["24"]}
+{"id": "fora-do-escopo-poupanca", "pergunta": "qual o rendimento da poupança hoje?", "doc_esperado": null, "fatos": []}
+{"id": "fora-do-escopo-consignado", "pergunta": "consigo fazer um empréstimo consignado pelo cartão?", "doc_esperado": null, "fatos": []}

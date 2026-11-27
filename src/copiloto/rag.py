@@ -12,6 +12,8 @@ from typing import Protocol
 from pydantic import BaseModel, Field
 
 from copiloto.embeddings import EmbeddingProvider
+from copiloto.llm import ChatProvider, ChatResult
+from copiloto.prompts import SUGESTAO_SYSTEM
 from copiloto.store import SearchResult, connect, search
 
 DEFAULT_K = 3
@@ -86,3 +88,29 @@ _CITACAO = re.compile(r"\[(\d+)\]")
 def cited_numbers(text: str, total: int) -> set[int]:
     """Números de trecho que aparecem como [n] na resposta, ignorando os que não existem."""
     return {n for n in map(int, _CITACAO.findall(text)) if 1 <= n <= total}
+
+
+@dataclass(frozen=True)
+class SugestaoGerada:
+    sugestao: SugestaoModelo
+    trechos: list[SearchResult]
+    citadas: set[int]  # números dos trechos que aparecem como [n] na sugestão
+    uso: ChatResult
+
+
+def sugerir(mensagem_cliente: str, chat: ChatProvider, retriever: Retriever) -> SugestaoGerada:
+    """O fluxo inteiro do RAG: busca, monta o prompt, chama o modelo e acha as citações.
+
+    Fica fora da rota para o script de avaliação rodar exatamente o mesmo caminho.
+    """
+    trechos = retriever.retrieve(mensagem_cliente)
+    result = chat.complete_structured(
+        system=SUGESTAO_SYSTEM,
+        user=build_user_prompt(mensagem_cliente, trechos),
+        output=SugestaoModelo,
+    )
+    sugestao = result.output
+    citadas = cited_numbers(
+        " ".join([sugestao.resposta_cliente, *sugestao.confirmar_antes]), len(trechos)
+    )
+    return SugestaoGerada(sugestao=sugestao, trechos=trechos, citadas=citadas, uso=result.usage)

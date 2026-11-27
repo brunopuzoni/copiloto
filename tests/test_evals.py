@@ -1,0 +1,59 @@
+import re
+from pathlib import Path
+
+from copiloto.chunking import load_documents
+from copiloto.evals import Caso, avaliar_caso, load_golden
+from copiloto.llm import ChatResult
+from copiloto.rag import SugestaoGerada, SugestaoModelo
+from copiloto.store import SearchResult
+
+ROOT = Path(__file__).resolve().parent.parent
+USO = ChatResult("", 0, 0, 0, 0, "end_turn", 0.001)
+TRECHOS = [
+    SearchResult("POL-CART-002", "Perda", "Segunda via", "R$ 15.", 0.6),
+    SearchResult("POL-CART-006", "Tarifas", "Outras tarifas", "R$ 15.", 0.5),
+]
+
+
+def gerada(resposta: str, confirmar: list[str], citadas: set[int]) -> SugestaoGerada:
+    return SugestaoGerada(
+        SugestaoModelo(resposta_cliente=resposta, confirmar_antes=confirmar), TRECHOS, citadas, USO
+    )
+
+
+def test_golden_set_is_consistent_with_the_documents() -> None:
+    casos = load_golden(ROOT / "data" / "eval" / "golden.jsonl")
+    doc_ids = {d.doc_id for d in load_documents(ROOT / "data" / "docs")}
+
+    assert len({c.id for c in casos}) == len(casos)
+    for caso in casos:
+        assert caso.doc_esperado is None or caso.doc_esperado in doc_ids
+        for fato in caso.fatos:
+            re.compile(fato)
+
+
+def test_case_passes_when_expected_doc_is_cited_with_the_facts() -> None:
+    caso = Caso("x", "perdi o cartão", "POL-CART-006", ["R\\$ ?15"])
+
+    r = avaliar_caso(caso, gerada("Custa R$ 15 [2].", [], {2}))
+
+    assert r.passou
+    assert r.custo_usd == 0.001
+
+
+def test_case_fails_when_expected_doc_was_retrieved_but_not_cited() -> None:
+    caso = Caso("x", "perdi o cartão", "POL-CART-006", ["R\\$ ?15", "gratuit"])
+
+    r = avaliar_caso(caso, gerada("Custa R$ 15 [1].", [], {1}))
+
+    assert r.recuperou
+    assert not r.citou
+    assert r.fatos_faltando == ["gratuit"]
+    assert not r.passou
+
+
+def test_out_of_scope_case_needs_something_to_confirm() -> None:
+    caso = Caso("x", "rendimento da poupança?", None, [])
+
+    assert avaliar_caso(caso, gerada("Vou verificar.", ["Confirmar a taxa."], set())).passou
+    assert not avaliar_caso(caso, gerada("Rende 6% ao ano.", [], set())).passou
