@@ -11,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
+from copiloto.chunking import chunk_by_section, load_documents
 from copiloto.config import get_settings
 from copiloto.embeddings import cosine_similarity, get_fastembed_provider
 
@@ -23,16 +24,6 @@ FRASES = [
     "Perdi meu cartão ontem",
     "I don't recognize a charge on my card",
 ]
-
-
-def secoes(path: Path) -> list[tuple[str, str]]:
-    """Divide um markdown nas seções '## '. Um chunking bem ingênuo, só para explorar."""
-    titulo_doc = path.stem
-    resultado = []
-    for bloco in path.read_text(encoding="utf-8").split("\n## ")[1:]:
-        titulo, _, corpo = bloco.partition("\n")
-        resultado.append((f"{titulo_doc} > {titulo}", corpo.strip()))
-    return resultado
 
 
 def main() -> None:
@@ -56,13 +47,13 @@ def main() -> None:
         if len(sys.argv) > 1
         else "o cliente pode contestar uma compra de 4 meses atrás?"
     )
-    todas = [s for path in sorted(DOCS_DIR.glob("pol-*.md")) for s in secoes(path)]
-    docs = provider.embed_documents([f"{titulo}\n{corpo}" for titulo, corpo in todas])
+    trechos = [c for doc in load_documents(DOCS_DIR) for c in chunk_by_section(doc)]
+    docs = provider.embed_documents([c.embedding_text() for c in trechos])
     scores = cosine_similarity(provider.embed_query(pergunta), docs)[0]
 
-    print(f'\nbusca: "{pergunta}" em {len(todas)} seções')
+    print(f'\nbusca: "{pergunta}" em {len(trechos)} trechos')
     for indice in np.argsort(scores)[::-1][:3]:
-        print(f"  {scores[indice]:.2f}  {todas[indice][0]}")
+        print(f"  {scores[indice]:.2f}  {trechos[indice].doc_id} > {trechos[indice].section}")
 
 
 if __name__ == "__main__":
