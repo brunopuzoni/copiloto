@@ -7,10 +7,11 @@ entra um `BedrockChat` com a mesma interface e nada fora deste arquivo muda.
 import logging
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Protocol
+from typing import Any, Protocol
 
 import anthropic
 from anthropic.types import TextBlock
+from pydantic import BaseModel
 
 from copiloto.config import Settings
 
@@ -45,8 +46,24 @@ class ChatResult:
     cost_usd: float
 
 
+@dataclass(frozen=True)
+class StructuredResult[M: BaseModel]:
+    """Saída já validada contra o schema, mais o uso de tokens da chamada."""
+
+    output: M
+    usage: ChatResult
+
+
+class LLMOutputError(RuntimeError):
+    """O modelo não devolveu uma saída que valide contra o schema (recusa, corte etc.)."""
+
+
 class ChatProvider(Protocol):
     def complete(self, system: str, user: str) -> ChatResult: ...
+
+    def complete_structured[M: BaseModel](
+        self, system: str, user: str, output: type[M]
+    ) -> StructuredResult[M]: ...
 
 
 def estimate_cost(
@@ -86,7 +103,30 @@ class AnthropicChat:
             system=system,
             messages=[{"role": "user", "content": user}],
         )
+        return self._result(response)
 
+    def complete_structured[M: BaseModel](
+        self, system: str, user: str, output: type[M]
+    ) -> StructuredResult[M]:
+        # O SDK gera o JSON Schema a partir do modelo Pydantic, manda em
+        # output_config.format e valida a resposta de volta no mesmo tipo.
+        response = self._client.messages.parse(
+            model=self._model,
+            max_tokens=self._max_tokens,
+            output_config={"effort": self._effort},
+            output_format=output,
+            system=system,
+            messages=[{"role": "user", "content": user}],
+        )
+        usage = self._result(response)
+        # O schema é garantido só quando a resposta termina normalmente. Recusa ou corte
+        # por max_tokens deixam parsed_output vazio, e aí não há o que devolver.
+        parsed = response.parsed_output
+        if parsed is None:
+            raise LLMOutputError(f"saída estruturada ausente (stop_reason={usage.stop_reason})")
+        return StructuredResult(output=parsed, usage=usage)
+
+    def _result(self, response: Any) -> ChatResult:
         # A resposta pode trazer blocos de "thinking" antes do texto: junta só os de texto.
         text = "".join(block.text for block in response.content if isinstance(block, TextBlock))
 
@@ -131,21 +171,34 @@ class AnthropicChat:
 class FakeChat:
     """Para testes: não chama rede, não gasta token."""
 
-    def __init__(self, text: str = "resposta fake") -> None:
+    def __init__(self, text: str = "resposta fake", structured: BaseModel | None = None) -> None:
         self.text = text
+        self.structured = structured
         self.calls: list[tuple[str, str]] = []
 
     def complete(self, system: str, user: str) -> ChatResult:
         self.calls.append((system, user))
-        return ChatResult(
-            text=self.text,
-            input_tokens=0,
-            output_tokens=0,
-            cache_read_tokens=0,
-            cache_write_tokens=0,
-            stop_reason="end_turn",
-            cost_usd=0.0,
-        )
+        return _empty_usage(self.text)
+
+    def complete_structured[M: BaseModel](
+        self, system: str, user: str, output: type[M]
+    ) -> StructuredResult[M]:
+        self.calls.append((system, user))
+        if not isinstance(self.structured, output):
+            raise LLMOutputError(f"FakeChat sem saída do tipo {output.__name__}")
+        return StructuredResult(output=self.structured, usage=_empty_usage(""))
+
+
+def _empty_usage(text: str) -> ChatResult:
+    return ChatResult(
+        text=text,
+        input_tokens=0,
+        output_tokens=0,
+        cache_read_tokens=0,
+        cache_write_tokens=0,
+        stop_reason="end_turn",
+        cost_usd=0.0,
+    )
 
 
 @lru_cache

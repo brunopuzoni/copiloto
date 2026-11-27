@@ -1,13 +1,19 @@
 from typing import Annotated
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from copiloto.config import Settings, get_settings
 from copiloto.embeddings import get_fastembed_provider
-from copiloto.llm import ChatProvider, build_chat
+from copiloto.llm import ChatProvider, LLMOutputError, build_chat
 from copiloto.prompts import SUGESTAO_SYSTEM
-from copiloto.rag import PgRetriever, Retriever, build_user_prompt, cited_numbers
+from copiloto.rag import (
+    PgRetriever,
+    Retriever,
+    SugestaoModelo,
+    build_user_prompt,
+    cited_numbers,
+)
 
 app = FastAPI(title="Copiloto de Atendimento", version="0.1.0")
 
@@ -51,7 +57,8 @@ class Fonte(BaseModel):
 
 
 class SugestaoResponse(BaseModel):
-    sugestao: str
+    resposta_cliente: str
+    confirmar_antes: list[str]
     fontes: list[Fonte]
     uso: Uso
 
@@ -63,12 +70,24 @@ def sugestao(
     retriever: Annotated[Retriever, Depends(get_retriever)],
 ) -> SugestaoResponse:
     trechos = retriever.retrieve(body.mensagem_cliente)
-    result = chat.complete(
-        system=SUGESTAO_SYSTEM, user=build_user_prompt(body.mensagem_cliente, trechos)
+    try:
+        result = chat.complete_structured(
+            system=SUGESTAO_SYSTEM,
+            user=build_user_prompt(body.mensagem_cliente, trechos),
+            output=SugestaoModelo,
+        )
+    except LLMOutputError as exc:
+        # 502: o problema veio do serviço de que dependemos, não do pedido do cliente.
+        raise HTTPException(
+            status_code=502, detail="o modelo não devolveu uma sugestão válida"
+        ) from exc
+    sugestao = result.output
+    citadas = cited_numbers(
+        " ".join([sugestao.resposta_cliente, *sugestao.confirmar_antes]), len(trechos)
     )
-    citadas = cited_numbers(result.text, len(trechos))
     return SugestaoResponse(
-        sugestao=result.text,
+        resposta_cliente=sugestao.resposta_cliente,
+        confirmar_antes=sugestao.confirmar_antes,
         fontes=[
             Fonte(
                 numero=n,
@@ -81,8 +100,8 @@ def sugestao(
             for n, t in enumerate(trechos, start=1)
         ],
         uso=Uso(
-            input_tokens=result.input_tokens,
-            output_tokens=result.output_tokens,
-            custo_usd=result.cost_usd,
+            input_tokens=result.usage.input_tokens,
+            output_tokens=result.usage.output_tokens,
+            custo_usd=result.usage.cost_usd,
         ),
     )

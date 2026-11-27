@@ -9,10 +9,32 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
+from pydantic import BaseModel, Field
+
 from copiloto.embeddings import EmbeddingProvider
 from copiloto.store import SearchResult, connect, search
 
 DEFAULT_K = 3
+
+
+class SugestaoModelo(BaseModel):
+    """O que o modelo tem que devolver. Vira JSON Schema e vai junto na chamada.
+
+    As descrições dos campos também vão no schema: são instruções que o modelo lê.
+    """
+
+    resposta_cliente: str = Field(
+        description=(
+            "Texto pronto para o atendente enviar ao cliente, com as citações [n]. "
+            "Sem título, sem aspas e sem notas para o atendente."
+        )
+    )
+    confirmar_antes: list[str] = Field(
+        description=(
+            "O que o atendente precisa checar antes de enviar, uma frase curta por item, "
+            "com citação [n] quando vier de um trecho. Lista vazia se não houver nada."
+        )
+    )
 
 
 class Retriever(Protocol):
