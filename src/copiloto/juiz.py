@@ -29,7 +29,8 @@ JUIZ_SYSTEM = (
     "ao atendente para verificar algo não é afirmação.\n"
     "2. Contradições: a sugestão afirma algo e depois o contrário, ou responde com "
     'certeza ("sim, pode") algo que ela mesma diz depender de confirmação.\n'
-    "3. Se a sugestão trata do que o cliente perguntou.\n\n"
+    "3. Se a sugestão trata do que o cliente perguntou. Quando nenhum trecho cobre a "
+    "pergunta, dizer isso e mandar o atendente confirmar conta como tratar da pergunta.\n\n"
     "Seja rigoroso: na dúvida, aponte. Em cada problema, copie a frase exata da sugestão "
     "e diga em poucas palavras o que está errado."
 )
