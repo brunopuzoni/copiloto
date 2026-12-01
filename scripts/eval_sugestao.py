@@ -1,9 +1,10 @@
 """Roda o golden set pelo mesmo fluxo do /sugestao, com o modelo de verdade.
 
-Gasta tokens: com 14 casos e k=3 sai por volta de US$ 0,004.
+Gasta tokens: com 14 casos e k=5 sai por volta de US$ 0,004. Com --juiz, cada
+sugestão também passa pelo LLM juiz (juiz.py), que confere a fidelidade aos trechos.
 Cada rodada é salva em data/eval/runs/ (fora do git) para comparar com as anteriores.
 
-Uso: uv run python scripts/eval_sugestao.py [--k 5] [--busca hibrida] [--verbose]
+Uso: uv run python scripts/eval_sugestao.py [--k 5] [--busca hibrida] [--juiz] [--verbose]
 """
 
 import argparse
@@ -15,7 +16,8 @@ from pathlib import Path
 from copiloto.config import get_settings
 from copiloto.embeddings import get_fastembed_provider
 from copiloto.evals import ResultadoCaso, avaliar_caso, load_golden
-from copiloto.llm import LLMOutputError, build_chat
+from copiloto.juiz import Julgamento, build_juiz, julgar
+from copiloto.llm import ChatProvider, LLMOutputError, build_chat
 from copiloto.rag import PgRetriever, sugerir
 
 EVAL_DIR = Path(__file__).resolve().parent.parent / "data" / "eval"
@@ -23,6 +25,14 @@ EVAL_DIR = Path(__file__).resolve().parent.parent / "data" / "eval"
 
 def marca(ok: bool) -> str:
     return "ok " if ok else "X  "
+
+
+def mostrar_julgamento(j: Julgamento) -> None:
+    for item in j.veredito.afirmacoes_sem_suporte:
+        print(f"    sem suporte: {item}")
+    for item in j.veredito.contradicoes:
+        print(f"    contradição: {item}")
+    print(f"    juiz: {j.veredito.comentario}")
 
 
 def main() -> None:
@@ -33,10 +43,13 @@ def main() -> None:
         "--busca", choices=["vetorial", "hibrida"], default=settings.rag_busca, help="tipo de busca"
     )
     parser.add_argument("--peso-texto", type=float, default=settings.rag_peso_texto)
+    parser.add_argument("--juiz", action="store_true", help="julga a fidelidade com um LLM")
+    parser.add_argument("--juiz-modelo", default=settings.juiz_model)
     parser.add_argument("--verbose", action="store_true", help="mostra os casos que falharam")
     args = parser.parse_args()
 
     chat = build_chat(settings)
+    juiz: ChatProvider | None = build_juiz(settings, args.juiz_modelo) if args.juiz else None
     retriever = PgRetriever(
         embedder=get_fastembed_provider(settings.embed_model),
         database_url=settings.database_url,
@@ -47,24 +60,43 @@ def main() -> None:
 
     casos = load_golden(EVAL_DIR / "golden.jsonl")
     resultados: list[ResultadoCaso] = []
+    julgamentos: list[Julgamento] = []
     registros: list[dict[str, object]] = []
-    print(f"k={args.k} busca={args.busca} peso_texto={args.peso_texto:g}")
-    print(f"{'caso':<28} recup citou fatos")
+    print(f"k={args.k} busca={args.busca} peso_texto={args.peso_texto:g}", end="")
+    print(f" juiz={args.juiz_modelo}" if juiz else "")
+    print(f"{'caso':<28} recup citou fatos" + (" fiel" if juiz else ""))
     for caso in casos:
         try:
             gerada = sugerir(caso.pergunta, chat, retriever, args.k)
+            julgamento = (
+                julgar(juiz, caso.pergunta, gerada.trechos, gerada.sugestao) if juiz else None
+            )
         except LLMOutputError as exc:
             print(f"{caso.id:<28} erro: {exc}")
             continue
         r = avaliar_caso(caso, gerada)
         resultados.append(r)
         trechos = [f"{t.doc_id} > {t.section}" for t in gerada.trechos]
-        registros.append(
-            {**asdict(r), "trechos": trechos, "sugestao": gerada.sugestao.model_dump()}
+        registro: dict[str, object] = {
+            **asdict(r),
+            "trechos": trechos,
+            "trechos_texto": [t.content for t in gerada.trechos],
+            "sugestao": gerada.sugestao.model_dump(),
+        }
+        linha = (
+            f"{caso.id:<28} {marca(r.recuperou)}   {marca(r.citou)}   {marca(not r.fatos_faltando)}"
         )
-        fatos = marca(not r.fatos_faltando)
-        print(f"{caso.id:<28} {marca(r.recuperou)}   {marca(r.citou)}   {fatos}")
-        if args.verbose and not r.passou:
+        if julgamento:
+            julgamentos.append(julgamento)
+            registro["juiz"] = {
+                **julgamento.veredito.model_dump(),
+                "fiel": julgamento.fiel,
+                "custo_usd": julgamento.uso.cost_usd,
+            }
+            linha += f"  {marca(julgamento.fiel)}"
+        registros.append(registro)
+        print(linha)
+        if args.verbose and (not r.passou or (julgamento and not julgamento.fiel)):
             print(f"    resposta: {gerada.sugestao.resposta_cliente}")
             print(f"    confirmar: {gerada.sugestao.confirmar_antes}")
             print(f"    trechos: {trechos}")
@@ -72,6 +104,8 @@ def main() -> None:
                 print(f"    seções faltando: {r.secoes_faltando}")
             if r.fatos_faltando:
                 print(f"    fatos faltando: {r.fatos_faltando}")
+            if julgamento and not julgamento.fiel:
+                mostrar_julgamento(julgamento)
 
     total = len(casos)
     custo = sum(r.custo_usd for r in resultados)
@@ -79,9 +113,14 @@ def main() -> None:
     print(f"  recuperou: {sum(r.recuperou for r in resultados)}/{total}")
     print(f"  citou:     {sum(r.citou for r in resultados)}/{total}")
     print(f"  fatos:     {sum(not r.fatos_faltando for r in resultados)}/{total}")
-    print(f"custo: US$ {custo:.6f} ({len(resultados)} chamadas)")
+    print(f"custo do copiloto: US$ {custo:.6f} ({len(resultados)} chamadas)")
+    if julgamentos:
+        custo_juiz = sum(j.uso.cost_usd for j in julgamentos)
+        print(f"fiel (juiz): {sum(j.fiel for j in julgamentos)}/{len(julgamentos)}")
+        print(f"custo do juiz: US$ {custo_juiz:.6f}")
 
     sufixo = f"-peso{args.peso_texto:g}" if args.busca == "hibrida" else ""
+    sufixo += "-juiz" if juiz else ""
     runs = EVAL_DIR / "runs"
     runs.mkdir(exist_ok=True)
     out = runs / f"{datetime.now():%Y%m%d-%H%M%S}-k{args.k}-{args.busca}{sufixo}.json"

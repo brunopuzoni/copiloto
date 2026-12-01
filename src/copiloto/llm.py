@@ -29,9 +29,11 @@ class Price:
 
 
 # Conferido em https://platform.claude.com/docs/en/about-claude/pricing em 2026-11-26.
-# Vale para prompts de até 100 mil tokens; acima disso o Haiku 5.5 custa 5x mais.
+# Haiku: vale para prompts de até 100 mil tokens; acima disso custa 5x mais.
 PRICES: dict[str, Price] = {
     "claude-haiku-5-5": Price(input=0.10, output=0.50, cache_read=0.01, cache_write=0.125),
+    # Opção de juiz mais forte (scripts de avaliação), 20x o preço do Haiku.
+    "claude-sonnet-5-5": Price(input=2.00, output=10.00, cache_read=0.10, cache_write=2.50),
 }
 
 

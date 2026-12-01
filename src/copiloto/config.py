@@ -19,6 +19,11 @@ class Settings(BaseSettings):
     llm_model: str = "claude-haiku-5-5"
     llm_max_tokens: int = 512
     llm_effort: Literal["low", "medium", "high", "xhigh", "max"] = "low"
+    # Juiz das avaliações (LLM-as-judge). Effort maior que o do copiloto: julgar pede
+    # conferir frase a frase, e só roda nas avaliações, então o custo extra é pequeno.
+    juiz_model: str = "claude-haiku-5-5"
+    juiz_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
+    juiz_max_tokens: int = 2048
 
     # Embeddings locais com fastembed (ADR 0003). Multilíngue, 384 dimensões, ~220 MB.
     embed_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
