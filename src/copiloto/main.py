@@ -67,7 +67,9 @@ def sugestao(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> SugestaoResponse:
     try:
-        gerada = sugerir(body.mensagem_cliente, chat, retriever, settings.rag_k)
+        gerada = sugerir(
+            body.mensagem_cliente, chat, retriever, settings.rag_k, settings.rag_reescrever
+        )
     except LLMOutputError as exc:
         # 502: o problema veio do serviço de que dependemos, não do pedido do cliente.
         raise HTTPException(

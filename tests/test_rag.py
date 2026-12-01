@@ -1,6 +1,7 @@
 from pydantic import BaseModel
 
 from copiloto.llm import FakeChat
+from copiloto.prompts import REESCRITA_SYSTEM
 from copiloto.rag import (
     FakeRetriever,
     SugestaoModelo,
@@ -65,6 +66,9 @@ def test_categorical_opening_counts_only_with_something_to_confirm() -> None:
         abertura_categorica(SIM.model_copy(update={"resposta_cliente": "Não, a tarifa..."}))
         == "Não"
     )
+    # "Não encontramos" não é um "não" categórico: a palavra precisa vir sozinha.
+    nao_encontramos = "Não encontramos essa informação nas políticas."
+    assert abertura_categorica(SIM.model_copy(update={"resposta_cliente": nao_encontramos})) is None
 
 
 def test_sugerir_generates_again_once_when_it_opens_with_sim() -> None:
@@ -110,3 +114,35 @@ def test_sugerir_keeps_the_first_suggestion_if_the_retry_fails() -> None:
     assert gerada.sugestao == SIM
     assert not gerada.regenerada
     assert gerada.avisos
+
+
+def test_rewrite_goes_to_the_search_but_the_prompt_keeps_the_original_message() -> None:
+    class Gravador:
+        def __init__(self) -> None:
+            self.consultas: list[str] = []
+
+        def retrieve(self, query: str, k: int = 3) -> list[SearchResult]:
+            self.consultas.append(query)
+            return [A]
+
+    chat = FakeChat(text="produto não entregue prazo para abrir disputa", structured=SEM_SIM)
+    retriever = Gravador()
+
+    gerada = sugerir("o celular nunca chegou", chat, retriever, reescrever=True)
+
+    assert retriever.consultas == [
+        "o celular nunca chegou\nproduto não entregue prazo para abrir disputa"
+    ]
+    assert gerada.consulta == retriever.consultas[0]
+    assert chat.calls[0][0] == REESCRITA_SYSTEM
+    assert "<mensagem_cliente>\no celular nunca chegou\n</mensagem_cliente>" in chat.calls[1][1]
+    assert "produto não entregue" not in chat.calls[1][1]
+
+
+def test_without_rewrite_the_search_uses_the_message() -> None:
+    chat = FakeChat(structured=SEM_SIM)
+
+    gerada = sugerir("o celular nunca chegou", chat, FakeRetriever([A]))
+
+    assert gerada.consulta == "o celular nunca chegou"
+    assert len(chat.calls) == 1

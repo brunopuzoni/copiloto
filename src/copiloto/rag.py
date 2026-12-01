@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 
 from copiloto.embeddings import EmbeddingProvider
 from copiloto.llm import ChatProvider, ChatResult, LLMOutputError, somar_uso
-from copiloto.prompts import SUGESTAO_SYSTEM
+from copiloto.prompts import REESCRITA_SYSTEM, SUGESTAO_SYSTEM
 from copiloto.store import SearchResult, connect, search, search_hybrid
 
 DEFAULT_K = 3
@@ -103,7 +103,9 @@ def cited_numbers(text: str, total: int) -> set[int]:
 # "Sim"/"não" no começo, com algo ainda a confirmar: o cliente guarda o "sim" e esquece
 # a condição. O prompt já proíbe, mas o modelo às vezes ignora (rodada de 2026-12-01),
 # então o código confere. Sem nada em confirmar_antes, um "não" direto pode ser certo.
-_ABERTURA_CATEGORICA = re.compile(r"^\W*(sim|não|nao)\b", re.IGNORECASE)
+# Só "Sim," / "Não." etc.: a palavra sozinha como resposta. "Não encontramos..." ou
+# "Não é preciso..." começam com "não" sem ser um veredito categórico.
+_ABERTURA_CATEGORICA = re.compile(r"^\W*(sim|não|nao)\s*[,.!;:—-]", re.IGNORECASE)
 
 REVISAO_ABERTURA = (
     '\n\n<revisao>Sua sugestão anterior começava com "{palavra}", mas a resposta '
@@ -120,12 +122,33 @@ def abertura_categorica(sugestao: SugestaoModelo) -> str | None:
     return m.group(1) if m else None
 
 
+def reescrever_pergunta(chat: ChatProvider, mensagem_cliente: str) -> ChatResult:
+    """Traduz a mensagem do cliente para os termos das políticas, só para a busca.
+
+    "O celular nunca chegou" não tem nenhuma palavra em comum com "data prevista de
+    entrega", e o embedding também não aproxima os dois o bastante. O modelo conhece os
+    dois jeitos de falar. O texto reescrito só vai para a busca: o prompt da sugestão
+    continua com a mensagem original do cliente.
+    """
+    return chat.complete(
+        system=REESCRITA_SYSTEM,
+        user=f"<mensagem_cliente>\n{mensagem_cliente}\n</mensagem_cliente>",
+    )
+
+
+def consulta_de_busca(mensagem_cliente: str, reescrita: str) -> str:
+    # Original + reescrita: a reescrita acrescenta termos, mas não pode tirar os do
+    # cliente, que já funcionavam nos outros casos.
+    return f"{mensagem_cliente}\n{reescrita.strip()}"
+
+
 @dataclass(frozen=True)
 class SugestaoGerada:
     sugestao: SugestaoModelo
     trechos: list[SearchResult]
     citadas: set[int]  # números dos trechos que aparecem como [n] na sugestão
     uso: ChatResult  # soma das chamadas, se houve uma segunda
+    consulta: str = ""  # o que foi para a busca (a mensagem, ou ela + a reescrita)
     regenerada: bool = False  # a primeira abriu com "sim"/"não" e foi gerada de novo
     abertura_categorica: bool = False  # mesmo depois de gerar de novo
 
@@ -140,7 +163,11 @@ class SugestaoGerada:
 
 
 def sugerir(
-    mensagem_cliente: str, chat: ChatProvider, retriever: Retriever, k: int = DEFAULT_K
+    mensagem_cliente: str,
+    chat: ChatProvider,
+    retriever: Retriever,
+    k: int = DEFAULT_K,
+    reescrever: bool = False,
 ) -> SugestaoGerada:
     """O fluxo inteiro do RAG: busca, monta o prompt, chama o modelo e acha as citações.
 
@@ -148,10 +175,16 @@ def sugerir(
     vez, dizendo ao modelo o que corrigir. Se insistir, a sugestão sai com um aviso.
     Fica fora da rota para o script de avaliação rodar exatamente o mesmo caminho.
     """
-    trechos = retriever.retrieve(mensagem_cliente, k)
+    consulta, uso_reescrita = mensagem_cliente, None
+    if reescrever:
+        uso_reescrita = reescrever_pergunta(chat, mensagem_cliente)
+        consulta = consulta_de_busca(mensagem_cliente, uso_reescrita.text)
+    trechos = retriever.retrieve(consulta, k)
     user = build_user_prompt(mensagem_cliente, trechos)
     result = chat.complete_structured(system=SUGESTAO_SYSTEM, user=user, output=SugestaoModelo)
     sugestao, uso, regenerada = result.output, result.usage, False
+    if uso_reescrita:
+        uso = somar_uso(uso_reescrita, uso)
 
     palavra = abertura_categorica(sugestao)
     if palavra:
@@ -174,6 +207,7 @@ def sugerir(
         trechos=trechos,
         citadas=citadas,
         uso=uso,
+        consulta=consulta,
         regenerada=regenerada,
         abertura_categorica=abertura_categorica(sugestao) is not None,
     )

@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     rag_busca: Literal["vetorial", "hibrida"] = "hibrida"  # ADR 0005
     # Na híbrida, quanto a lista de palavras pesa no RRF (a vetorial pesa 1).
     rag_peso_texto: float = 0.5
+    # Reescrever a mensagem do cliente nos termos das políticas antes da busca. Custa
+    # uma chamada curta a mais por pergunta; fica desligado até o golden set mostrar
+    # que vale.
+    rag_reescrever: bool = False
 
 
 @lru_cache
