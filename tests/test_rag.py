@@ -8,6 +8,7 @@ from copiloto.rag import (
     abertura_categorica,
     build_user_prompt,
     cited_numbers,
+    documentos_mais_relevantes,
     format_context,
     sugerir,
 )
@@ -146,3 +147,13 @@ def test_without_rewrite_the_search_uses_the_message() -> None:
 
     assert gerada.consulta == "o celular nunca chegou"
     assert len(chat.calls) == 1
+
+
+def test_most_relevant_documents_keep_search_order_and_best_score() -> None:
+    a2 = SearchResult("POL-CART-002", "Perda e roubo", "Bloqueio", "...", 0.3)
+    c = SearchResult("POL-CART-005", "Limite", "Pedido", "...", 0.2)
+
+    ids, scores = documentos_mais_relevantes([A, B, a2, c], 2)
+
+    assert ids == ["POL-CART-002", "POL-CART-006"]
+    assert scores == {"POL-CART-002": 0.6, "POL-CART-006": 0.5}

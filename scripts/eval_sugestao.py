@@ -5,7 +5,7 @@ sugestão também passa pelo LLM juiz (juiz.py), que confere a fidelidade aos tr
 Cada rodada é salva em data/eval/runs/ (fora do git) para comparar com as anteriores.
 
 Uso: uv run python scripts/eval_sugestao.py [--k 5] [--busca hibrida] [--reescrever]
-                                           [--juiz] [--verbose]
+                                           [--documentos 2] [--juiz] [--verbose]
 """
 
 import argparse
@@ -43,6 +43,12 @@ def main() -> None:
     )
     parser.add_argument("--peso-texto", type=float, default=settings.rag_peso_texto)
     parser.add_argument(
+        "--documentos",
+        type=int,
+        default=settings.rag_documentos,
+        help="manda as N políticas inteiras dos trechos achados (0 = só os trechos)",
+    )
+    parser.add_argument(
         "--reescrever",
         action=argparse.BooleanOptionalAction,
         default=settings.rag_reescrever,
@@ -61,6 +67,7 @@ def main() -> None:
         embed_model=settings.embed_model,
         busca=args.busca,
         peso_texto=args.peso_texto,
+        documentos=args.documentos,
     )
 
     casos = load_golden(EVAL_DIR / "golden.jsonl")
@@ -69,6 +76,7 @@ def main() -> None:
     registros: list[dict[str, object]] = []
     print(f"k={args.k} busca={args.busca} peso_texto={args.peso_texto:g}", end="")
     print(" reescrita" if args.reescrever else "", end="")
+    print(f" documentos={args.documentos}" if args.documentos else "", end="")
     print(f" juiz={args.juiz_modelo}" if juiz else "")
     print(f"{'caso':<28} recup citou fatos" + (" fiel" if juiz else ""))
     for caso in casos:
@@ -139,6 +147,7 @@ def main() -> None:
 
     sufixo = f"-peso{args.peso_texto:g}" if args.busca == "hibrida" else ""
     sufixo += "-reesc" if args.reescrever else ""
+    sufixo += f"-docs{args.documentos}" if args.documentos else ""
     sufixo += "-juiz" if juiz else ""
     runs = EVAL_DIR / "runs"
     runs.mkdir(exist_ok=True)

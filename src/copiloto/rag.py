@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from copiloto.embeddings import EmbeddingProvider
 from copiloto.llm import ChatProvider, ChatResult, LLMOutputError, somar_uso
 from copiloto.prompts import REESCRITA_SYSTEM, SUGESTAO_SYSTEM
-from copiloto.store import SearchResult, connect, search, search_hybrid
+from copiloto.store import SearchResult, connect, get_documents, search, search_hybrid
 
 DEFAULT_K = 3
 
@@ -46,6 +46,18 @@ class Retriever(Protocol):
     def retrieve(self, query: str, k: int = DEFAULT_K) -> list[SearchResult]: ...
 
 
+def documentos_mais_relevantes(
+    results: Sequence[SearchResult], n: int
+) -> tuple[list[str], dict[str, float]]:
+    """Os n documentos dos trechos achados, na ordem do primeiro trecho de cada um, e o
+    melhor score de cada documento."""
+    melhores: dict[str, float] = {}
+    for r in results:  # results já vem ordenado do mais para o menos relevante
+        melhores.setdefault(r.doc_id, r.score)
+    ids = list(melhores)[:n]
+    return ids, {d: melhores[d] for d in ids}
+
+
 @dataclass
 class PgRetriever:
     embedder: EmbeddingProvider
@@ -53,16 +65,24 @@ class PgRetriever:
     embed_model: str
     busca: Literal["vetorial", "hibrida"] = "vetorial"
     peso_texto: float = 1.0
+    # Parent document retrieval: os k trechos só escolhem as políticas, e o modelo
+    # recebe as `documentos` políticas mais relevantes inteiras. 0 = só os trechos.
+    documentos: int = 0
 
     def retrieve(self, query: str, k: int = DEFAULT_K) -> list[SearchResult]:
         vector = self.embedder.embed_query(query)
         # Uma conexão por pergunta é simples e serve por enquanto; pool fica para depois.
         with connect(self.database_url) as conn:
             if self.busca == "hibrida":
-                return search_hybrid(
+                trechos = search_hybrid(
                     conn, query, vector, self.embed_model, k, peso_texto=self.peso_texto
                 )
-            return search(conn, vector, self.embed_model, k)
+            else:
+                trechos = search(conn, vector, self.embed_model, k)
+            if not self.documentos:
+                return trechos
+            ids, scores = documentos_mais_relevantes(trechos, self.documentos)
+            return get_documents(conn, ids, self.embed_model, scores)
 
 
 @dataclass

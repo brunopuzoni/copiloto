@@ -28,6 +28,7 @@ def get_retriever(settings: Annotated[Settings, Depends(get_settings)]) -> Retri
         embed_model=settings.embed_model,
         busca=settings.rag_busca,
         peso_texto=settings.rag_peso_texto,
+        documentos=settings.rag_documentos,
     )
 
 

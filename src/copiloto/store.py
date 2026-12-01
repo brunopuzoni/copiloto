@@ -209,3 +209,26 @@ def search_hybrid(
         },
     ).fetchall()
     return [SearchResult(r[0], r[1], r[2], r[3], float(r[4])) for r in rows]
+
+
+def get_documents(
+    conn: psycopg.Connection,
+    doc_ids: Sequence[str],
+    embed_model: str,
+    scores: dict[str, float] | None = None,
+) -> list[SearchResult]:
+    """Todos os chunks dos documentos pedidos: na ordem de doc_ids e, dentro de cada um,
+    na ordem do texto (chunk_index). O score de cada chunk é o do documento em `scores`
+    (o melhor trecho dele na busca), ou 0.
+    """
+    rows = conn.execute(
+        """
+        SELECT doc_id, title, section, content
+        FROM chunks
+        WHERE embed_model = %(model)s AND doc_id = ANY(%(ids)s)
+        ORDER BY array_position(%(ids)s, doc_id), chunk_index
+        """,
+        {"model": embed_model, "ids": list(doc_ids)},
+    ).fetchall()
+    scores = scores or {}
+    return [SearchResult(r[0], r[1], r[2], r[3], scores.get(r[0], 0.0)) for r in rows]

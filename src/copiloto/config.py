@@ -41,6 +41,9 @@ class Settings(BaseSettings):
     # uma chamada curta a mais por pergunta; fica desligado até o golden set mostrar
     # que vale.
     rag_reescrever: bool = False
+    # Parent document retrieval: quantas políticas inteiras mandar ao modelo, escolhidas
+    # pelos k trechos da busca. 0 = manda só os trechos. As políticas têm ~250 palavras.
+    rag_documentos: int = 0
 
 
 @lru_cache

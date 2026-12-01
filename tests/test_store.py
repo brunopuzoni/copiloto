@@ -17,6 +17,7 @@ from copiloto.embeddings import FakeEmbeddingProvider
 from copiloto.store import (
     connect,
     ensure_schema,
+    get_documents,
     replace_document_chunks,
     search,
     search_hybrid,
@@ -141,3 +142,19 @@ def test_hybrid_search_with_zero_text_weight_matches_vector_search(
     vetorial = search(conn, vetor, MODEL, k=5)
 
     assert [(r.doc_id, r.section) for r in hibrida] == [(r.doc_id, r.section) for r in vetorial]
+
+
+def test_get_documents_returns_whole_policies_in_the_requested_order(
+    conn: psycopg.Connection,
+) -> None:
+    ingest(conn, FakeEmbeddingProvider())
+
+    docs = get_documents(conn, ["POL-CART-003", "POL-CART-001"], MODEL, {"POL-CART-003": 0.7})
+
+    secoes_003 = [d.section for d in docs if d.doc_id == "POL-CART-003"]
+    n = len(secoes_003)
+    assert [d.doc_id for d in docs[:n]] == ["POL-CART-003"] * n  # a primeira vem toda antes
+    assert secoes_003[:3] == ["Quando se aplica", "Contato prévio com a loja", "Prazos"]
+    assert {d.doc_id for d in docs} == {"POL-CART-003", "POL-CART-001"}
+    assert docs[0].score == 0.7
+    assert docs[-1].score == 0.0
