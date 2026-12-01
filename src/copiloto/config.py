@@ -17,10 +17,11 @@ class Settings(BaseSettings):
     # LLM via API da Anthropic (ADR 0003). A chave vem do .env e nunca vai para o git.
     anthropic_api_key: SecretStr = SecretStr("")
     llm_model: str = "claude-haiku-5-5"
-    # O raciocínio do modelo (mesmo com effort low) conta no max_tokens. Com 512, uma
-    # resposta saiu cortada no meio do JSON em 2026-12-01; 1024 dá folga e só custa
-    # quando é usado.
-    llm_max_tokens: int = 1024
+    # O raciocínio do modelo (mesmo com effort low) conta no max_tokens. Respostas
+    # saíram cortadas no meio do JSON com 512 e, com 3 políticas inteiras no contexto,
+    # com 1024 (2026-12-01). O limite só custa quando é usado: 2048 tokens de saída no
+    # Haiku são US$ 0,001.
+    llm_max_tokens: int = 2048
     llm_effort: Literal["low", "medium", "high", "xhigh", "max"] = "low"
     # Juiz das avaliações (LLM-as-judge). Effort maior que o do copiloto: julgar pede
     # conferir frase a frase, e só roda nas avaliações, então o custo extra é pequeno.
