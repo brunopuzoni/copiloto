@@ -80,6 +80,8 @@ def main() -> None:
             "trechos": trechos,
             "trechos_texto": [t.content for t in gerada.trechos],
             "sugestao": gerada.sugestao.model_dump(),
+            "regenerada": gerada.regenerada,
+            "abertura_categorica": gerada.abertura_categorica,
         }
         linha = (
             f"{caso.id:<28} {marca(r.recuperou)}   {marca(r.citou)}   {marca(not r.fatos_faltando)}"
@@ -89,12 +91,17 @@ def main() -> None:
             registro["juiz"] = {
                 **julgamento.veredito.model_dump(),
                 "fiel": julgamento.fiel,
+                "descartados": len(julgamento.descartados),
                 "custo_usd": julgamento.uso.cost_usd,
             }
             linha += f"  {marca(julgamento.fiel)} {len(julgamento.leves)} leve(s)"
+        if gerada.regenerada:
+            linha += "  (gerada de novo: abria com sim/não)"
+            if gerada.abertura_categorica:
+                linha += " [insistiu]"
         registros.append(registro)
         print(linha)
-        tem_problema = bool(julgamento and julgamento.veredito.problemas)
+        tem_problema = bool(julgamento and julgamento.problemas)
         if args.verbose and (not r.passou or tem_problema):
             print(f"    resposta: {gerada.sugestao.resposta_cliente}")
             print(f"    confirmar: {gerada.sugestao.confirmar_antes}")
@@ -103,7 +110,7 @@ def main() -> None:
                 print(f"    seções faltando: {r.secoes_faltando}")
             if r.fatos_faltando:
                 print(f"    fatos faltando: {r.fatos_faltando}")
-            if julgamento and julgamento.veredito.problemas:
+            if julgamento and julgamento.problemas:
                 mostrar_julgamento(julgamento)
 
     total = len(casos)
@@ -112,7 +119,9 @@ def main() -> None:
     print(f"  recuperou: {sum(r.recuperou for r in resultados)}/{total}")
     print(f"  citou:     {sum(r.citou for r in resultados)}/{total}")
     print(f"  fatos:     {sum(not r.fatos_faltando for r in resultados)}/{total}")
-    print(f"custo do copiloto: US$ {custo:.6f} ({len(resultados)} chamadas)")
+    regeneradas = sum(bool(reg["regenerada"]) for reg in registros)
+    print(f"custo do copiloto: US$ {custo:.6f} ({len(resultados) + regeneradas} chamadas)")
+    print(f"geradas de novo (abriam com sim/não): {regeneradas}")
     if julgamentos:
         custo_juiz = sum(j.uso.cost_usd for j in julgamentos)
         print(f"fiel (juiz, nenhum grave): {sum(j.fiel for j in julgamentos)}/{len(julgamentos)}")

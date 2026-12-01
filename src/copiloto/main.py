@@ -55,6 +55,7 @@ class SugestaoResponse(BaseModel):
     resposta_cliente: str
     confirmar_antes: list[str]
     fontes: list[Fonte]
+    avisos: list[str]  # alertas para o atendente (ex.: abertura com "sim" sem garantia)
     uso: Uso
 
 
@@ -86,6 +87,7 @@ def sugestao(
             )
             for n, t in enumerate(gerada.trechos, start=1)
         ],
+        avisos=gerada.avisos,
         uso=Uso(
             input_tokens=gerada.uso.input_tokens,
             output_tokens=gerada.uso.output_tokens,

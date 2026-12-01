@@ -12,7 +12,7 @@ from typing import Literal, Protocol
 from pydantic import BaseModel, Field
 
 from copiloto.embeddings import EmbeddingProvider
-from copiloto.llm import ChatProvider, ChatResult
+from copiloto.llm import ChatProvider, ChatResult, somar_uso
 from copiloto.prompts import SUGESTAO_SYSTEM
 from copiloto.store import SearchResult, connect, search, search_hybrid
 
@@ -97,12 +97,43 @@ def cited_numbers(text: str, total: int) -> set[int]:
     return {n for n in map(int, _CITACAO.findall(text)) if 1 <= n <= total}
 
 
+# "Sim"/"não" no começo, com algo ainda a confirmar: o cliente guarda o "sim" e esquece
+# a condição. O prompt já proíbe, mas o modelo às vezes ignora (rodada de 2026-12-01),
+# então o código confere. Sem nada em confirmar_antes, um "não" direto pode ser certo.
+_ABERTURA_CATEGORICA = re.compile(r"^\W*(sim|não|nao)\b", re.IGNORECASE)
+
+REVISAO_ABERTURA = (
+    '\n\n<revisao>Sua sugestão anterior começava com "{palavra}", mas a resposta '
+    "depende do que está em confirmar_antes. Gere a sugestão de novo começando pela "
+    'regra e pela condição, sem "sim" nem "não" no início.</revisao>'
+)
+
+
+def abertura_categorica(sugestao: SugestaoModelo) -> str | None:
+    """A palavra ("Sim", "Não") se a sugestão abre com ela e ainda tem algo a confirmar."""
+    if not sugestao.confirmar_antes:
+        return None
+    m = _ABERTURA_CATEGORICA.match(sugestao.resposta_cliente)
+    return m.group(1) if m else None
+
+
 @dataclass(frozen=True)
 class SugestaoGerada:
     sugestao: SugestaoModelo
     trechos: list[SearchResult]
     citadas: set[int]  # números dos trechos que aparecem como [n] na sugestão
-    uso: ChatResult
+    uso: ChatResult  # soma das chamadas, se houve uma segunda
+    regenerada: bool = False  # a primeira abriu com "sim"/"não" e foi gerada de novo
+    abertura_categorica: bool = False  # mesmo depois de gerar de novo
+
+    @property
+    def avisos(self) -> list[str]:
+        if self.abertura_categorica:
+            return [
+                "A resposta começa com sim ou não, mas depende do que está em "
+                "confirmar_antes: confira antes de enviar."
+            ]
+        return []
 
 
 def sugerir(
@@ -110,16 +141,32 @@ def sugerir(
 ) -> SugestaoGerada:
     """O fluxo inteiro do RAG: busca, monta o prompt, chama o modelo e acha as citações.
 
+    Se a sugestão abre com "sim"/"não" e ainda tem algo a confirmar, gera de novo uma
+    vez, dizendo ao modelo o que corrigir. Se insistir, a sugestão sai com um aviso.
     Fica fora da rota para o script de avaliação rodar exatamente o mesmo caminho.
     """
     trechos = retriever.retrieve(mensagem_cliente, k)
-    result = chat.complete_structured(
-        system=SUGESTAO_SYSTEM,
-        user=build_user_prompt(mensagem_cliente, trechos),
-        output=SugestaoModelo,
-    )
-    sugestao = result.output
+    user = build_user_prompt(mensagem_cliente, trechos)
+    result = chat.complete_structured(system=SUGESTAO_SYSTEM, user=user, output=SugestaoModelo)
+    sugestao, uso, regenerada = result.output, result.usage, False
+
+    palavra = abertura_categorica(sugestao)
+    if palavra:
+        result = chat.complete_structured(
+            system=SUGESTAO_SYSTEM,
+            user=user + REVISAO_ABERTURA.format(palavra=palavra),
+            output=SugestaoModelo,
+        )
+        sugestao, uso, regenerada = result.output, somar_uso(uso, result.usage), True
+
     citadas = cited_numbers(
         " ".join([sugestao.resposta_cliente, *sugestao.confirmar_antes]), len(trechos)
     )
-    return SugestaoGerada(sugestao=sugestao, trechos=trechos, citadas=citadas, uso=result.usage)
+    return SugestaoGerada(
+        sugestao=sugestao,
+        trechos=trechos,
+        citadas=citadas,
+        uso=uso,
+        regenerada=regenerada,
+        abertura_categorica=abertura_categorica(sugestao) is not None,
+    )

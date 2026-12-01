@@ -47,6 +47,7 @@ def test_sugestao_returns_structured_answer_sources_and_usage(fake_chat: FakeCha
         (2, "POL-CART-006", True),
         (3, "POL-CART-005", False),
     ]
+    assert body["avisos"] == []
     assert body["uso"] == {"input_tokens": 0, "output_tokens": 0, "custo_usd": 0.0}
     assert fake_chat.calls == [(SUGESTAO_SYSTEM, build_user_prompt("Perdi o cartão", TRECHOS))]
 

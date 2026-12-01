@@ -48,6 +48,19 @@ class ChatResult:
     cost_usd: float
 
 
+def somar_uso(a: ChatResult, b: ChatResult) -> ChatResult:
+    """Uso de duas chamadas somado (quando uma sugestão precisa ser gerada de novo)."""
+    return ChatResult(
+        text=b.text,
+        input_tokens=a.input_tokens + b.input_tokens,
+        output_tokens=a.output_tokens + b.output_tokens,
+        cache_read_tokens=a.cache_read_tokens + b.cache_read_tokens,
+        cache_write_tokens=a.cache_write_tokens + b.cache_write_tokens,
+        stop_reason=b.stop_reason,
+        cost_usd=a.cost_usd + b.cost_usd,
+    )
+
+
 @dataclass(frozen=True)
 class StructuredResult[M: BaseModel]:
     """Saída já validada contra o schema, mais o uso de tokens da chamada."""
@@ -173,10 +186,16 @@ class AnthropicChat:
 class FakeChat:
     """Para testes: não chama rede, não gasta token."""
 
-    def __init__(self, text: str = "resposta fake", structured: BaseModel | None = None) -> None:
+    def __init__(
+        self,
+        text: str = "resposta fake",
+        structured: BaseModel | list[BaseModel] | None = None,
+    ) -> None:
         self.text = text
-        self.structured = structured
+        # Uma lista devolve uma saída por chamada, em ordem; a última se repete.
+        self.structured = structured if isinstance(structured, list) else [structured]
         self.calls: list[tuple[str, str]] = []
+        self._structured_calls = 0
 
     def complete(self, system: str, user: str) -> ChatResult:
         self.calls.append((system, user))
@@ -186,9 +205,11 @@ class FakeChat:
         self, system: str, user: str, output: type[M]
     ) -> StructuredResult[M]:
         self.calls.append((system, user))
-        if not isinstance(self.structured, output):
+        saida = self.structured[min(self._structured_calls, len(self.structured) - 1)]
+        self._structured_calls += 1
+        if not isinstance(saida, output):
             raise LLMOutputError(f"FakeChat sem saída do tipo {output.__name__}")
-        return StructuredResult(output=self.structured, usage=_empty_usage(""))
+        return StructuredResult(output=saida, usage=_empty_usage(""))
 
 
 def _empty_usage(text: str) -> ChatResult:

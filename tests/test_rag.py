@@ -1,4 +1,13 @@
-from copiloto.rag import FakeRetriever, build_user_prompt, cited_numbers, format_context
+from copiloto.llm import FakeChat
+from copiloto.rag import (
+    FakeRetriever,
+    SugestaoModelo,
+    abertura_categorica,
+    build_user_prompt,
+    cited_numbers,
+    format_context,
+    sugerir,
+)
 from copiloto.store import SearchResult
 
 A = SearchResult("POL-CART-002", "Perda e roubo", "Segunda via", "Custa R$ 15.", 0.6)
@@ -30,3 +39,59 @@ def test_cited_numbers_ignores_numbers_outside_the_passages() -> None:
 
 def test_fake_retriever_respects_k() -> None:
     assert FakeRetriever([A, B]).retrieve("x", k=1) == [A]
+
+
+SIM = SugestaoModelo(
+    resposta_cliente="Sim, ainda é possível contestar [1].",
+    confirmar_antes=["Confirmar a data da compra [1]."],
+)
+SEM_SIM = SugestaoModelo(
+    resposta_cliente="A contestação vale até 90 dias da compra [1].",
+    confirmar_antes=["Confirmar a data da compra [1]."],
+)
+
+
+def test_categorical_opening_counts_only_with_something_to_confirm() -> None:
+    assert abertura_categorica(SIM) == "Sim"
+    assert abertura_categorica(SIM.model_copy(update={"confirmar_antes": []})) is None
+    assert abertura_categorica(SEM_SIM) is None
+    # "Simulação" começa com "Sim", mas não é a palavra "sim".
+    assert (
+        abertura_categorica(SIM.model_copy(update={"resposta_cliente": "Simulação [1]."})) is None
+    )
+    assert (
+        abertura_categorica(SIM.model_copy(update={"resposta_cliente": "Não, a tarifa..."}))
+        == "Não"
+    )
+
+
+def test_sugerir_generates_again_once_when_it_opens_with_sim() -> None:
+    chat = FakeChat(structured=[SIM, SEM_SIM])
+
+    gerada = sugerir("faz 2 meses, dá pra contestar?", chat, FakeRetriever([A]))
+
+    assert len(chat.calls) == 2
+    assert "<revisao>" not in chat.calls[0][1]
+    assert 'começava com "Sim"' in chat.calls[1][1]
+    assert gerada.sugestao == SEM_SIM
+    assert gerada.regenerada
+    assert gerada.avisos == []
+
+
+def test_sugerir_warns_when_the_model_insists() -> None:
+    chat = FakeChat(structured=[SIM, SIM])
+
+    gerada = sugerir("?", chat, FakeRetriever([A]))
+
+    assert len(chat.calls) == 2  # só uma segunda tentativa
+    assert gerada.abertura_categorica
+    assert gerada.avisos
+
+
+def test_sugerir_calls_once_when_the_opening_is_fine() -> None:
+    chat = FakeChat(structured=SEM_SIM)
+
+    gerada = sugerir("?", chat, FakeRetriever([A]))
+
+    assert len(chat.calls) == 1
+    assert not gerada.regenerada

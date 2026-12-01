@@ -29,7 +29,7 @@ Roadmap de estudo, uma fase por vez. Cada fase termina com algo demonstrável e,
 - [x] Avaliação só da busca, sem LLM (`scripts/eval_busca.py`), para ajustar parâmetros de graça
 - [ ] `produto-nao-chegou`: nenhuma palavra em comum entre pergunta e seção "Prazos". Testar reescrita da pergunta pelo LLM antes da busca, ou outro modelo de embedding
 - [ ] `unaccent` no full-text: hoje "cartao" sem acento não casa com "cartão"
-- [ ] Prompt: não abrir com "sim"/"não" quando a resposta depende de algo a confirmar (visto em `contestar-fora-do-prazo`)
+- [x] Não abrir com "sim"/"não" quando a resposta depende de algo a confirmar: regra no prompt e, como o modelo às vezes ignora, checagem no código que gera de novo uma vez e, se insistir, devolve um aviso em `avisos`
 - [ ] Tabelas das políticas como frases no chunking (embedding de tabela Markdown é fraco)
 - [ ] Erros da API da Anthropic na rota (sem crédito, 429, timeout): hoje viram 500
 - [ ] Prompt caching do system prompt + schema (~600 tokens fixos por chamada desde a saída estruturada)
@@ -43,7 +43,8 @@ Roadmap de estudo, uma fase por vez. Cada fase termina com algo demonstrável e,
 - [ ] Guardrails próprios: mascarar PII, recusar fora de escopo
 - [x] Golden set inicial: 14 casos em `data/eval/golden.jsonl` (2 fora do escopo) e checagens determinísticas: seção recuperada, citação e fatos por regex (`scripts/eval_sugestao.py`, resultados em `data/eval/runs/`)
 - [ ] Crescer o golden set para ~30 casos (com 14, 1 caso = 7 pontos percentuais, e a variação do modelo já muda 1 caso entre rodadas)
-- [ ] Métricas com LLM-as-judge: fidelidade e relevância. As regex já deixaram passar uma resposta que começa com "Sim, ainda é possível contestar" e depois diz que pode estar fora do prazo
+- [x] LLM-as-judge de fidelidade (`juiz.py`, `scripts/julgar_run.py`): problemas por frase com gravidade, fiel = nenhum grave. O juiz muda de ideia em ~3/14 casos entre repetições, então diferença de até 2 em "fiel" é ruído
+- [ ] Juiz por maioria de 3 repetições, se o ruído atrapalhar as comparações
 - [ ] Evals no CI com limiar mínimo (golden set completo em job manual, para controlar custo)
 - [ ] (Opcional) Qdrant no Docker comparado ao pgvector com o golden set
 
