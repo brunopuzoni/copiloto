@@ -157,6 +157,7 @@ def search_hybrid(
     k: int = 3,
     candidates: int = 20,
     rrf_k: int = 60,
+    peso_texto: float = 1.0,
 ) -> list[SearchResult]:
     """Junta a busca por significado (vetor) e a por palavras (full-text) com RRF.
 
@@ -165,12 +166,15 @@ def search_hybrid(
     posição importa, então não é preciso normalizar notas de escalas diferentes. Um
     trecho que aparece bem nas duas listas sobe; um que só uma busca acha ainda entra.
     rrf_k = 60 é o valor do artigo original; quanto maior, menos peso para o 1º lugar.
+
+    peso_texto multiplica a contribuição da lista de palavras (a vetorial pesa 1). Com
+    0, o resultado é igual ao da busca vetorial; com 1, as duas listas valem o mesmo.
     """
     rows = conn.execute(
         f"""
         WITH q AS (SELECT {_TSQUERY} AS tsq),
         vetorial AS (
-            SELECT id, row_number() OVER (ORDER BY embedding <=> %(v)s) AS rank
+            SELECT id, row_number() OVER (ORDER BY embedding <=> %(v)s) AS rank, 1.0 AS peso
             FROM chunks
             WHERE embed_model = %(model)s
             ORDER BY embedding <=> %(v)s
@@ -178,14 +182,14 @@ def search_hybrid(
         ),
         textual AS (
             SELECT id, row_number() OVER (ORDER BY ts_rank_cd(content_tsv, q.tsq) DESC, id)
-                AS rank
+                AS rank, %(peso_texto)s AS peso
             FROM chunks, q
             WHERE embed_model = %(model)s AND content_tsv @@ q.tsq
             ORDER BY rank
             LIMIT %(n)s
         ),
         fusao AS (
-            SELECT id, sum(1.0 / (%(rrf_k)s + rank)) AS score
+            SELECT id, sum(peso / (%(rrf_k)s + rank)) AS score
             FROM (SELECT * FROM vetorial UNION ALL SELECT * FROM textual) AS listas
             GROUP BY id
         )
@@ -200,6 +204,7 @@ def search_hybrid(
             "model": embed_model,
             "n": candidates,
             "rrf_k": rrf_k,
+            "peso_texto": peso_texto,
             "k": k,
         },
     ).fetchall()

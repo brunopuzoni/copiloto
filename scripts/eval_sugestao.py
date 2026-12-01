@@ -32,6 +32,7 @@ def main() -> None:
     parser.add_argument(
         "--busca", choices=["vetorial", "hibrida"], default=settings.rag_busca, help="tipo de busca"
     )
+    parser.add_argument("--peso-texto", type=float, default=settings.rag_peso_texto)
     parser.add_argument("--verbose", action="store_true", help="mostra os casos que falharam")
     args = parser.parse_args()
 
@@ -41,12 +42,14 @@ def main() -> None:
         database_url=settings.database_url,
         embed_model=settings.embed_model,
         busca=args.busca,
+        peso_texto=args.peso_texto,
     )
 
     casos = load_golden(EVAL_DIR / "golden.jsonl")
     resultados: list[ResultadoCaso] = []
     registros: list[dict[str, object]] = []
-    print(f"k={args.k} busca={args.busca}\n{'caso':<28} recup citou fatos")
+    print(f"k={args.k} busca={args.busca} peso_texto={args.peso_texto:g}")
+    print(f"{'caso':<28} recup citou fatos")
     for caso in casos:
         try:
             gerada = sugerir(caso.pergunta, chat, retriever, args.k)
@@ -78,9 +81,10 @@ def main() -> None:
     print(f"  fatos:     {sum(not r.fatos_faltando for r in resultados)}/{total}")
     print(f"custo: US$ {custo:.6f} ({len(resultados)} chamadas)")
 
+    sufixo = f"-peso{args.peso_texto:g}" if args.busca == "hibrida" else ""
     runs = EVAL_DIR / "runs"
     runs.mkdir(exist_ok=True)
-    out = runs / f"{datetime.now():%Y%m%d-%H%M%S}-k{args.k}-{args.busca}.json"
+    out = runs / f"{datetime.now():%Y%m%d-%H%M%S}-k{args.k}-{args.busca}{sufixo}.json"
     out.write_text(json.dumps(registros, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"resultado salvo em {out.relative_to(EVAL_DIR.parent.parent)}")
 

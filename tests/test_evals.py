@@ -2,7 +2,7 @@ import re
 from pathlib import Path
 
 from copiloto.chunking import chunk_by_section, load_documents
-from copiloto.evals import Caso, avaliar_caso, load_golden
+from copiloto.evals import Caso, avaliar_caso, load_golden, secoes_faltando
 from copiloto.llm import ChatResult
 from copiloto.rag import SugestaoGerada, SugestaoModelo
 from copiloto.store import SearchResult
@@ -73,3 +73,11 @@ def test_right_document_without_the_expected_section_is_not_retrieved() -> None:
 
     assert not r.recuperou
     assert r.secoes_faltando == ["Anuidade"]
+
+
+def test_secoes_faltando_checks_only_the_search() -> None:
+    caso = Caso("x", "?", "POL-CART-002", ["Segunda via", "Bloqueio imediato"], [])
+
+    assert secoes_faltando(caso, TRECHOS) == ["Bloqueio imediato"]
+    assert secoes_faltando(Caso("y", "?", "POL-CART-001", [], []), TRECHOS) == ["POL-CART-001"]
+    assert secoes_faltando(Caso("z", "?", None, [], []), TRECHOS) == []

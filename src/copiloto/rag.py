@@ -49,13 +49,16 @@ class PgRetriever:
     database_url: str
     embed_model: str
     busca: Literal["vetorial", "hibrida"] = "vetorial"
+    peso_texto: float = 1.0
 
     def retrieve(self, query: str, k: int = DEFAULT_K) -> list[SearchResult]:
         vector = self.embedder.embed_query(query)
         # Uma conexão por pergunta é simples e serve por enquanto; pool fica para depois.
         with connect(self.database_url) as conn:
             if self.busca == "hibrida":
-                return search_hybrid(conn, query, vector, self.embed_model, k)
+                return search_hybrid(
+                    conn, query, vector, self.embed_model, k, peso_texto=self.peso_texto
+                )
             return search(conn, vector, self.embed_model, k)
 
 

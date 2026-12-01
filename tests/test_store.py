@@ -127,3 +127,17 @@ def test_hybrid_search_merges_both_lists_without_duplicates(conn: psycopg.Connec
     assert (results[0].doc_id, results[0].section) == ("POL-CART-006", "Anuidade")
     # RRF: notas pela posição, então o máximo é 2 / (60 + 1), 1º lugar nas duas listas.
     assert all(0 < r.score <= 2 / 61 for r in results)
+
+
+def test_hybrid_search_with_zero_text_weight_matches_vector_search(
+    conn: psycopg.Connection,
+) -> None:
+    provider = FakeEmbeddingProvider()
+    ingest(conn, provider)
+    pergunta = "quanto tempo demora o estorno de uma compra cancelada?"
+    vetor = provider.embed_query(pergunta)
+
+    hibrida = search_hybrid(conn, pergunta, vetor, MODEL, k=5, peso_texto=0)
+    vetorial = search(conn, vetor, MODEL, k=5)
+
+    assert [(r.doc_id, r.section) for r in hibrida] == [(r.doc_id, r.section) for r in vetorial]

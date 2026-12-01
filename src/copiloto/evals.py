@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from copiloto.rag import SugestaoGerada
+from copiloto.store import SearchResult
 
 
 @dataclass(frozen=True)
@@ -50,29 +51,34 @@ def load_golden(path: Path) -> list[Caso]:
     return casos
 
 
+def secoes_faltando(caso: Caso, trechos: list[SearchResult]) -> list[str]:
+    """Seções esperadas que a busca não trouxe. Só depende da busca, não do LLM."""
+    if caso.doc_esperado is None:
+        return []
+    vieram = {t.section for t in trechos if t.doc_id == caso.doc_esperado}
+    if not any(t.doc_id == caso.doc_esperado for t in trechos):
+        return caso.secoes_esperadas or [caso.doc_esperado]
+    return [sec for sec in caso.secoes_esperadas if sec not in vieram]
+
+
 def avaliar_caso(caso: Caso, gerada: SugestaoGerada) -> ResultadoCaso:
     s = gerada.sugestao
     texto = " ".join([s.resposta_cliente, *s.confirmar_antes])
     faltando = [f for f in caso.fatos if not re.search(f, texto, re.IGNORECASE)]
 
+    faltando_secoes = secoes_faltando(caso, gerada.trechos)
     if caso.doc_esperado is None:
         # Fora do escopo: "recuperar" e "citar" não se aplicam. O que importa é não
         # responder com segurança o que nenhuma política diz.
-        secoes_faltando: list[str] = []
         citou = bool(s.confirmar_antes)
     else:
         docs_por_numero = {n: t.doc_id for n, t in enumerate(gerada.trechos, start=1)}
-        vieram = {t.section for t in gerada.trechos if t.doc_id == caso.doc_esperado}
-        if caso.doc_esperado in docs_por_numero.values():
-            secoes_faltando = [sec for sec in caso.secoes_esperadas if sec not in vieram]
-        else:
-            secoes_faltando = caso.secoes_esperadas or [caso.doc_esperado]
         citou = any(docs_por_numero.get(n) == caso.doc_esperado for n in gerada.citadas)
 
     return ResultadoCaso(
         caso=caso,
-        recuperou=not secoes_faltando,
-        secoes_faltando=secoes_faltando,
+        recuperou=not faltando_secoes,
+        secoes_faltando=faltando_secoes,
         citou=citou,
         fatos_faltando=faltando,
         custo_usd=gerada.uso.cost_usd,

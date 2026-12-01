@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     rag_k: int = 5  # medido com o golden set (ADR 0004)
     # "vetorial": só embeddings. "hibrida": embeddings + full-text do Postgres, com RRF.
     rag_busca: Literal["vetorial", "hibrida"] = "vetorial"
+    # Na híbrida, quanto a lista de palavras pesa no RRF (a vetorial pesa 1).
+    rag_peso_texto: float = 1.0
 
 
 @lru_cache
