@@ -14,7 +14,14 @@ import pytest
 from copiloto.chunking import chunk_by_section, load_documents
 from copiloto.config import Settings
 from copiloto.embeddings import FakeEmbeddingProvider
-from copiloto.store import connect, ensure_schema, replace_document_chunks, search
+from copiloto.store import (
+    connect,
+    ensure_schema,
+    replace_document_chunks,
+    search,
+    search_hybrid,
+    search_text,
+)
 
 DOCS_DIR = Path(__file__).resolve().parent.parent / "data" / "docs"
 MODEL = "fake"
@@ -81,3 +88,42 @@ def test_search_ignores_other_models(conn: psycopg.Connection) -> None:
     results = search(conn, provider.embed_query("anuidade"), "outro-modelo", k=3)
 
     assert results == []
+
+
+def test_text_search_finds_the_table_by_its_words(conn: psycopg.Connection) -> None:
+    ingest(conn, FakeEmbeddingProvider())
+
+    # "anuidade" e "gold" só aparecem na tabela de anuidade: é o caso em que a busca
+    # vetorial com o modelo real falhou e a busca por palavras acerta.
+    results = search_text(conn, "tem como não pagar a anuidade do cartão gold?", MODEL, k=3)
+
+    assert (results[0].doc_id, results[0].section) == ("POL-CART-006", "Anuidade")
+
+
+def test_text_search_matches_word_variations(conn: psycopg.Connection) -> None:
+    ingest(conn, FakeEmbeddingProvider())
+
+    # "roubaram" e "roubo" viram o mesmo radical ("roub") na configuração portuguese.
+    sections = {r.section for r in search_text(conn, "me roubaram", MODEL, k=10)}
+
+    assert "Segunda via" in sections
+
+
+def test_text_search_with_only_stopwords_returns_nothing(conn: psycopg.Connection) -> None:
+    ingest(conn, FakeEmbeddingProvider())
+
+    assert search_text(conn, "o que de para com", MODEL) == []
+
+
+def test_hybrid_search_merges_both_lists_without_duplicates(conn: psycopg.Connection) -> None:
+    provider = FakeEmbeddingProvider()
+    ingest(conn, provider)
+    pergunta = "tem como não pagar a anuidade do cartão gold?"
+
+    results = search_hybrid(conn, pergunta, provider.embed_query(pergunta), MODEL, k=5)
+
+    keys = [(r.doc_id, r.section, r.content) for r in results]
+    assert len(keys) == len(set(keys)) == 5
+    assert (results[0].doc_id, results[0].section) == ("POL-CART-006", "Anuidade")
+    # RRF: notas pela posição, então o máximo é 2 / (60 + 1), 1º lugar nas duas listas.
+    assert all(0 < r.score <= 2 / 61 for r in results)

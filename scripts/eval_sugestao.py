@@ -3,7 +3,7 @@
 Gasta tokens: com 14 casos e k=3 sai por volta de US$ 0,004.
 Cada rodada é salva em data/eval/runs/ (fora do git) para comparar com as anteriores.
 
-Uso: uv run python scripts/eval_sugestao.py [--k 5] [--verbose]
+Uso: uv run python scripts/eval_sugestao.py [--k 5] [--busca hibrida] [--verbose]
 """
 
 import argparse
@@ -29,6 +29,9 @@ def main() -> None:
     settings = get_settings()
     parser = argparse.ArgumentParser()
     parser.add_argument("--k", type=int, default=settings.rag_k, help="trechos por pergunta")
+    parser.add_argument(
+        "--busca", choices=["vetorial", "hibrida"], default=settings.rag_busca, help="tipo de busca"
+    )
     parser.add_argument("--verbose", action="store_true", help="mostra os casos que falharam")
     args = parser.parse_args()
 
@@ -37,12 +40,13 @@ def main() -> None:
         embedder=get_fastembed_provider(settings.embed_model),
         database_url=settings.database_url,
         embed_model=settings.embed_model,
+        busca=args.busca,
     )
 
     casos = load_golden(EVAL_DIR / "golden.jsonl")
     resultados: list[ResultadoCaso] = []
     registros: list[dict[str, object]] = []
-    print(f"k={args.k}\n{'caso':<28} recup citou fatos")
+    print(f"k={args.k} busca={args.busca}\n{'caso':<28} recup citou fatos")
     for caso in casos:
         try:
             gerada = sugerir(caso.pergunta, chat, retriever, args.k)
@@ -76,7 +80,7 @@ def main() -> None:
 
     runs = EVAL_DIR / "runs"
     runs.mkdir(exist_ok=True)
-    out = runs / f"{datetime.now():%Y%m%d-%H%M%S}-k{args.k}.json"
+    out = runs / f"{datetime.now():%Y%m%d-%H%M%S}-k{args.k}-{args.busca}.json"
     out.write_text(json.dumps(registros, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"resultado salvo em {out.relative_to(EVAL_DIR.parent.parent)}")
 

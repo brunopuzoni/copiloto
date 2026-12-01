@@ -26,6 +26,7 @@ def get_retriever(settings: Annotated[Settings, Depends(get_settings)]) -> Retri
         embedder=get_fastembed_provider(settings.embed_model),
         database_url=settings.database_url,
         embed_model=settings.embed_model,
+        busca=settings.rag_busca,
     )
 
 

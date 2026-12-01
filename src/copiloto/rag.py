@@ -7,14 +7,14 @@ pgvector; nos testes entra a `FakeRetriever`, que devolve trechos fixos.
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Literal, Protocol
 
 from pydantic import BaseModel, Field
 
 from copiloto.embeddings import EmbeddingProvider
 from copiloto.llm import ChatProvider, ChatResult
 from copiloto.prompts import SUGESTAO_SYSTEM
-from copiloto.store import SearchResult, connect, search
+from copiloto.store import SearchResult, connect, search, search_hybrid
 
 DEFAULT_K = 3
 
@@ -48,11 +48,15 @@ class PgRetriever:
     embedder: EmbeddingProvider
     database_url: str
     embed_model: str
+    busca: Literal["vetorial", "hibrida"] = "vetorial"
 
     def retrieve(self, query: str, k: int = DEFAULT_K) -> list[SearchResult]:
+        vector = self.embedder.embed_query(query)
         # Uma conexão por pergunta é simples e serve por enquanto; pool fica para depois.
         with connect(self.database_url) as conn:
-            return search(conn, self.embedder.embed_query(query), self.embed_model, k)
+            if self.busca == "hibrida":
+                return search_hybrid(conn, query, vector, self.embed_model, k)
+            return search(conn, vector, self.embed_model, k)
 
 
 @dataclass

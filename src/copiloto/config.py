@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     # Quantos trechos a busca manda para o modelo. Mais trechos: mais chance de achar
     # a seção certa, mas mais tokens de entrada e mais ruído no prompt.
     rag_k: int = 5  # medido com o golden set (ADR 0004)
+    # "vetorial": só embeddings. "hibrida": embeddings + full-text do Postgres, com RRF.
+    rag_busca: Literal["vetorial", "hibrida"] = "vetorial"
 
 
 @lru_cache
