@@ -27,11 +27,12 @@ Roadmap de estudo, uma fase por vez. Cada fase termina com algo demonstrável e,
 - [x] `k` configurável (`RAG_K`), padrão 5 escolhido com o golden set: 12/14 contra 10/14 com k=3, custo +13%
 - [x] Busca híbrida (vetor + full-text do Postgres, RRF com peso 0,5 no texto): 13/14 contra 12/14 da vetorial ([ADR 0005](docs/adr/0005-busca-hibrida.md))
 - [x] Avaliação só da busca, sem LLM (`scripts/eval_busca.py`), para ajustar parâmetros de graça
-- [ ] `produto-nao-chegou`: nenhuma palavra em comum entre pergunta e seção "Prazos". Testar reescrita da pergunta pelo LLM antes da busca, ou outro modelo de embedding
+- [x] Reescrita da pergunta e políticas inteiras no contexto: medidas e desligadas; trechos continuam o padrão ([ADR 0006](docs/adr/0006-juiz-e-contexto.md))
+- [ ] `produto-nao-chegou` e `produto-diferente`: pergunta e seção sem palavra em comum. Testar outro modelo de embedding
 - [ ] `unaccent` no full-text: hoje "cartao" sem acento não casa com "cartão"
 - [x] Não abrir com "sim"/"não" quando a resposta depende de algo a confirmar: regra no prompt e, como o modelo às vezes ignora, checagem no código que gera de novo uma vez e, se insistir, devolve um aviso em `avisos`
 - [ ] Tabelas das políticas como frases no chunking (embedding de tabela Markdown é fraco)
-- [ ] Erros da API da Anthropic na rota (sem crédito, 429, timeout): hoje viram 500
+- [ ] Erros da API da Anthropic na rota (sem crédito, 429, timeout): hoje viram 500 (JSON cortado já vira 502)
 - [ ] Prompt caching do system prompt + schema (~600 tokens fixos por chamada desde a saída estruturada)
 - [ ] Pool de conexões do Postgres (hoje abre uma conexão por pergunta)
 - [ ] Python idiomático: async, typing estrito, pydantic, DI do FastAPI, pytest com fixtures

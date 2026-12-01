@@ -25,5 +25,5 @@ Com peso 1, a busca por palavras resolvia a anuidade mas perdia "Prazo para cont
 ## Consequências
 - Ajustes de busca agora são medidos primeiro com `scripts/eval_busca.py` (sem LLM, de graça) e só o melhor vai para o `eval_sugestao.py`.
 - O ganho é de 1 caso num golden set de 14. É coerente com a causa (termos raros e exatos) e não houve regressão em 4 pesos seguidos, mas a decisão deve ser revista quando o golden set crescer.
-- `produto-nao-chegou` continua falhando: pergunta e seção não têm palavra em comum, e nenhuma das duas buscas resolve isso.
+- `produto-nao-chegou` continua falhando: pergunta e seção não têm palavra em comum, e nenhuma das duas buscas resolve isso. Reescrita da pergunta e políticas inteiras foram medidas no [ADR 0006](0006-juiz-e-contexto.md).
 - A configuração `portuguese` não remove acentos: "cartao" não casa com "cartão". `unaccent` fica como melhoria.
