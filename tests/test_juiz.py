@@ -89,6 +89,8 @@ def test_a_real_problem_that_mentions_support_is_kept() -> None:
     # "não tem suporte" é problema de verdade: o filtro não pode pegar isso.
     assert not nao_e_problema(GRAVE)
     assert not nao_e_problema(LEVE.model_copy(update={"motivo": "não tem suporte nos trechos"}))
+    cortesia = LEVE.model_copy(update={"motivo": "Cortesia sem conteúdo, não é afirmação."})
+    assert nao_e_problema(cortesia)
 
 
 def test_judge_prompt_treats_unlisted_offers_as_unsupported() -> None:

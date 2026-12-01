@@ -72,7 +72,8 @@ class Veredito(BaseModel):
 # segurança. É conservador de propósito: só frases que negam o problema com todas as
 # letras, para nunca descartar um problema de verdade.
 _NAO_E_PROBLEMA = re.compile(
-    r"não há (nenhum )?problema|não é (um )?problema|nenhum problema|sem problema",
+    r"não há (nenhum )?problema|não é (um )?problema|nenhum problema|sem problema"
+    r"|não é (uma )?afirmação",
     re.IGNORECASE,
 )
 
