@@ -149,11 +149,12 @@ def test_without_rewrite_the_search_uses_the_message() -> None:
     assert len(chat.calls) == 1
 
 
-def test_most_relevant_documents_keep_search_order_and_best_score() -> None:
-    a2 = SearchResult("POL-CART-002", "Perda e roubo", "Bloqueio", "...", 0.3)
+def test_most_relevant_documents_sum_the_scores_of_their_passages() -> None:
+    # POL-CART-006 tem o 2º e o 4º trecho: somados, passam o 1º trecho sozinho.
+    b2 = SearchResult("POL-CART-006", "Tarifas", "Anuidade", "...", 0.3)
     c = SearchResult("POL-CART-005", "Limite", "Pedido", "...", 0.2)
 
-    ids, scores = documentos_mais_relevantes([A, B, a2, c], 2)
+    ids, scores = documentos_mais_relevantes([A, B, c, b2], 2)
 
-    assert ids == ["POL-CART-002", "POL-CART-006"]
-    assert scores == {"POL-CART-002": 0.6, "POL-CART-006": 0.5}
+    assert ids == ["POL-CART-006", "POL-CART-002"]
+    assert scores == {"POL-CART-006": 0.8, "POL-CART-002": 0.6}

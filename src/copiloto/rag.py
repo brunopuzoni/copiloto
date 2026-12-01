@@ -49,13 +49,18 @@ class Retriever(Protocol):
 def documentos_mais_relevantes(
     results: Sequence[SearchResult], n: int
 ) -> tuple[list[str], dict[str, float]]:
-    """Os n documentos dos trechos achados, na ordem do primeiro trecho de cada um, e o
-    melhor score de cada documento."""
-    melhores: dict[str, float] = {}
-    for r in results:  # results já vem ordenado do mais para o menos relevante
-        melhores.setdefault(r.doc_id, r.score)
-    ids = list(melhores)[:n]
-    return ids, {d: melhores[d] for d in ids}
+    """Os n documentos com maior soma de score dos trechos achados, e essa soma.
+
+    Somar em vez de pegar só o primeiro trecho: uma política que aparece com dois
+    trechos medianos (Anuidade e Estorno de tarifa) é mais provável que uma com um só
+    trecho no topo. Na medição com "primeiro trecho", a POL-CART-006 ficava de fora
+    da pergunta sobre anuidade. Empate fica com quem apareceu antes.
+    """
+    somas: dict[str, float] = {}
+    for r in results:
+        somas[r.doc_id] = somas.get(r.doc_id, 0.0) + r.score
+    ids = sorted(somas, key=lambda d: somas[d], reverse=True)[:n]
+    return ids, {d: somas[d] for d in ids}
 
 
 @dataclass
