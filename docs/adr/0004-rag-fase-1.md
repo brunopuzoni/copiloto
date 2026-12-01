@@ -1,6 +1,6 @@
 # ADR 0004: Desenho do RAG da Fase 1
 
-- Status: aceito
+- Status: aceito; a busca foi alterada pelo [ADR 0005](0005-busca-hibrida.md)
 - Data: 2026-11-27
 
 ## Contexto

@@ -25,7 +25,11 @@ Roadmap de estudo, uma fase por vez. Cada fase termina com algo demonstrável e,
 - [x] `POST /sugestao`: busca top-k → prompt com trechos numerados → resposta **com citações** `[n]` e lista de fontes (`citada` por trecho)
 - [x] Saída estruturada (`messages.parse` + Pydantic): `resposta_cliente` separado de `confirmar_antes`; saída inválida vira 502
 - [x] `k` configurável (`RAG_K`), padrão 5 escolhido com o golden set: 12/14 contra 10/14 com k=3, custo +13%
-- [ ] Busca híbrida (vetor + full-text do Postgres) e comparar com o golden set. Casos que falham hoje: `isencao-anuidade-gold` (tabela) e `produto-nao-chegou` (seção "Prazos")
+- [x] Busca híbrida (vetor + full-text do Postgres, RRF com peso 0,5 no texto): 13/14 contra 12/14 da vetorial ([ADR 0005](docs/adr/0005-busca-hibrida.md))
+- [x] Avaliação só da busca, sem LLM (`scripts/eval_busca.py`), para ajustar parâmetros de graça
+- [ ] `produto-nao-chegou`: nenhuma palavra em comum entre pergunta e seção "Prazos". Testar reescrita da pergunta pelo LLM antes da busca, ou outro modelo de embedding
+- [ ] `unaccent` no full-text: hoje "cartao" sem acento não casa com "cartão"
+- [ ] Prompt: não abrir com "sim"/"não" quando a resposta depende de algo a confirmar (visto em `contestar-fora-do-prazo`)
 - [ ] Tabelas das políticas como frases no chunking (embedding de tabela Markdown é fraco)
 - [ ] Erros da API da Anthropic na rota (sem crédito, 429, timeout): hoje viram 500
 - [ ] Prompt caching do system prompt + schema (~600 tokens fixos por chamada desde a saída estruturada)
@@ -39,7 +43,7 @@ Roadmap de estudo, uma fase por vez. Cada fase termina com algo demonstrável e,
 - [ ] Guardrails próprios: mascarar PII, recusar fora de escopo
 - [x] Golden set inicial: 14 casos em `data/eval/golden.jsonl` (2 fora do escopo) e checagens determinísticas: seção recuperada, citação e fatos por regex (`scripts/eval_sugestao.py`, resultados em `data/eval/runs/`)
 - [ ] Crescer o golden set para ~30 casos (com 14, 1 caso = 7 pontos percentuais, e a variação do modelo já muda 1 caso entre rodadas)
-- [ ] Métricas com LLM-as-judge: fidelidade e relevância, quando as checagens por regex não bastarem
+- [ ] Métricas com LLM-as-judge: fidelidade e relevância. As regex já deixaram passar uma resposta que começa com "Sim, ainda é possível contestar" e depois diz que pode estar fora do prazo
 - [ ] Evals no CI com limiar mínimo (golden set completo em job manual, para controlar custo)
 - [ ] (Opcional) Qdrant no Docker comparado ao pgvector com o golden set
 
