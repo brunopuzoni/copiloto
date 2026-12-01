@@ -4,11 +4,15 @@ Serve para calibrar o juiz: rodadas que a gente já leu e sabe onde estão os pr
 viram o teste do próprio juiz. Se ele não pega um erro que a gente viu, não dá para
 confiar nele nos casos que a gente não leu.
 
+Com --repeticoes N, julga cada caso N vezes e mostra onde o juiz discorda de si mesmo.
+Esse é o ruído da métrica: uma diferença entre rodadas menor que ele não quer dizer nada.
+
 Rodadas antigas não guardavam o texto dos trechos, só "DOC > seção". Nesse caso o texto
 é remontado a partir de data/docs/ com o mesmo chunking da ingestão (se uma seção
 virou dois chunks, os dois entram).
 
-Uso: uv run python scripts/julgar_run.py data/eval/runs/ARQUIVO.json [--modelo claude-sonnet-5-5]
+Uso: uv run python scripts/julgar_run.py data/eval/runs/ARQUIVO.json [--repeticoes 2]
+     [--modelo claude-sonnet-5-5]
 """
 
 import argparse
@@ -18,7 +22,7 @@ from typing import Any
 
 from copiloto.chunking import chunk_by_section, load_documents
 from copiloto.config import get_settings
-from copiloto.juiz import build_juiz, julgar
+from copiloto.juiz import Julgamento, build_juiz, descrever_problemas, julgar
 from copiloto.rag import SugestaoModelo
 from copiloto.store import SearchResult
 
@@ -52,29 +56,47 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("run", type=Path)
     parser.add_argument("--modelo", default=settings.juiz_model)
+    parser.add_argument("--repeticoes", type=int, default=1)
     args = parser.parse_args()
 
     juiz = build_juiz(settings, args.modelo)
     registros = json.loads(args.run.read_text(encoding="utf-8"))
-    print(f"juiz={args.modelo} rodada={args.run.name}\n")
+    n = args.repeticoes
+    print(f"juiz={args.modelo} rodada={args.run.name} repetições={n}\n")
 
-    fieis = 0
+    fieis_por_rep = [0] * n
+    leves_por_rep = [0] * n
+    instaveis: list[str] = []
     custo = 0.0
     for registro in registros:
         caso = registro["caso"]
         sugestao = SugestaoModelo(**registro["sugestao"])
-        j = julgar(juiz, caso["pergunta"], remontar_trechos(registro), sugestao)
-        fieis += j.fiel
-        custo += j.uso.cost_usd
-        print(f"{caso['id']:<28} {'fiel' if j.fiel else 'X'}")
-        for item in j.veredito.afirmacoes_sem_suporte:
-            print(f"    sem suporte: {item}")
-        for item in j.veredito.contradicoes:
-            print(f"    contradição: {item}")
-        if not j.veredito.responde_a_pergunta:
-            print("    não responde à pergunta")
+        trechos = remontar_trechos(registro)
+        julgamentos: list[Julgamento] = []
+        for i in range(n):
+            j = julgar(juiz, caso["pergunta"], trechos, sugestao)
+            julgamentos.append(j)
+            fieis_por_rep[i] += j.fiel
+            leves_por_rep[i] += len(j.leves)
+            custo += j.uso.cost_usd
+        marcas = " ".join("fiel" if j.fiel else "X" for j in julgamentos)
+        if len({j.fiel for j in julgamentos}) > 1:
+            instaveis.append(caso["id"])
+            marcas += "   <- o juiz discordou de si mesmo"
+        print(f"{caso['id']:<28} {marcas}")
+        for i, j in enumerate(julgamentos, start=1):
+            for linha in descrever_problemas(j):
+                print(f"    [{i}] {linha}")
+            if not j.veredito.responde_a_pergunta:
+                print(f"    [{i}] não responde à pergunta")
 
-    print(f"\nfiel: {fieis}/{len(registros)}")
+    total = len(registros)
+    print(
+        "\nfiel (nenhum grave) por repetição: " + ", ".join(f"{f}/{total}" for f in fieis_por_rep)
+    )
+    print("problemas leves por repetição:     " + ", ".join(str(x) for x in leves_por_rep))
+    if n > 1:
+        print(f"casos em que o juiz mudou de ideia: {len(instaveis)} {instaveis}")
     print(f"custo do juiz: US$ {custo:.6f}")
 
 

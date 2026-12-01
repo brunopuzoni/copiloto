@@ -16,7 +16,7 @@ from pathlib import Path
 from copiloto.config import get_settings
 from copiloto.embeddings import get_fastembed_provider
 from copiloto.evals import ResultadoCaso, avaliar_caso, load_golden
-from copiloto.juiz import Julgamento, build_juiz, julgar
+from copiloto.juiz import Julgamento, build_juiz, descrever_problemas, julgar
 from copiloto.llm import ChatProvider, LLMOutputError, build_chat
 from copiloto.rag import PgRetriever, sugerir
 
@@ -28,10 +28,8 @@ def marca(ok: bool) -> str:
 
 
 def mostrar_julgamento(j: Julgamento) -> None:
-    for item in j.veredito.afirmacoes_sem_suporte:
-        print(f"    sem suporte: {item}")
-    for item in j.veredito.contradicoes:
-        print(f"    contradição: {item}")
+    for linha in descrever_problemas(j):
+        print(f"    {linha}")
     print(f"    juiz: {j.veredito.comentario}")
 
 
@@ -93,10 +91,11 @@ def main() -> None:
                 "fiel": julgamento.fiel,
                 "custo_usd": julgamento.uso.cost_usd,
             }
-            linha += f"  {marca(julgamento.fiel)}"
+            linha += f"  {marca(julgamento.fiel)} {len(julgamento.leves)} leve(s)"
         registros.append(registro)
         print(linha)
-        if args.verbose and (not r.passou or (julgamento and not julgamento.fiel)):
+        tem_problema = bool(julgamento and julgamento.veredito.problemas)
+        if args.verbose and (not r.passou or tem_problema):
             print(f"    resposta: {gerada.sugestao.resposta_cliente}")
             print(f"    confirmar: {gerada.sugestao.confirmar_antes}")
             print(f"    trechos: {trechos}")
@@ -104,7 +103,7 @@ def main() -> None:
                 print(f"    seções faltando: {r.secoes_faltando}")
             if r.fatos_faltando:
                 print(f"    fatos faltando: {r.fatos_faltando}")
-            if julgamento and not julgamento.fiel:
+            if julgamento and julgamento.veredito.problemas:
                 mostrar_julgamento(julgamento)
 
     total = len(casos)
@@ -116,7 +115,8 @@ def main() -> None:
     print(f"custo do copiloto: US$ {custo:.6f} ({len(resultados)} chamadas)")
     if julgamentos:
         custo_juiz = sum(j.uso.cost_usd for j in julgamentos)
-        print(f"fiel (juiz): {sum(j.fiel for j in julgamentos)}/{len(julgamentos)}")
+        print(f"fiel (juiz, nenhum grave): {sum(j.fiel for j in julgamentos)}/{len(julgamentos)}")
+        print(f"problemas leves: {sum(len(j.leves) for j in julgamentos)}")
         print(f"custo do juiz: US$ {custo_juiz:.6f}")
 
     sufixo = f"-peso{args.peso_texto:g}" if args.busca == "hibrida" else ""
