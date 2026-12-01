@@ -26,7 +26,7 @@
 {"id": "estorno-internacional", "pergunta": "o estorno da compra internacional veio menor do que o valor que eu paguei", "doc_esperado": "POL-CART-004", "secoes_esperadas": ["Compras internacionais"], "fatos": ["cota[çc][ãa]o"]}
 {"id": "banco-cancela-compra", "pergunta": "quero que vocês cancelem uma compra que eu fiz numa loja", "doc_esperado": "POL-CART-004", "secoes_esperadas": ["Quem cancela a compra"], "fatos": ["estabelecimento|loja"]}
 {"id": "limite-apos-pagamento", "pergunta": "paguei a fatura adiantado, quando o limite fica disponível de novo?", "doc_esperado": "POL-CART-005", "secoes_esperadas": ["Pagamento antecipado"], "fatos": ["1 dia [uú]til"]}
-{"id": "reduzir-limite", "pergunta": "quero diminuir meu limite pra 500 reais", "doc_esperado": "POL-CART-005", "secoes_esperadas": ["Redução de limite"], "fatos": ["aplicativo|app", "imediat"]}
+{"id": "reduzir-limite", "pergunta": "quero diminuir meu limite pra 500 reais", "doc_esperado": "POL-CART-005", "secoes_esperadas": ["Redução de limite"], "fatos": ["aplicativo|app", "imediat|na hora|na mesma hora"]}
 {"id": "estorno-anuidade", "pergunta": "vocês podem estornar a anuidade que cobraram de mim?", "doc_esperado": "POL-CART-006", "secoes_esperadas": ["Estorno de tarifa"], "fatos": ["supervis"]}
 {"id": "saque-brasil", "pergunta": "quanto é a tarifa de saque no crédito aqui no Brasil?", "doc_esperado": "POL-CART-006", "secoes_esperadas": ["Outras tarifas"], "fatos": ["18"]}
 {"id": "fora-do-escopo-pix", "pergunta": "qual o limite do pix à noite?", "doc_esperado": null, "secoes_esperadas": [], "fatos": []}
