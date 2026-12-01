@@ -106,6 +106,18 @@ def test_complete_structured_without_parsed_output_raises() -> None:
         chat.complete_structured(system="s", user="u", output=Saida)
 
 
+def test_complete_structured_with_truncated_json_raises_llm_output_error() -> None:
+    chat, messages = make_chat(make_response())
+
+    def parse_cortado(**kwargs: Any) -> Any:
+        return Saida.model_validate_json('{"resposta": "cortad')
+
+    messages.parse = parse_cortado  # type: ignore[method-assign]
+
+    with pytest.raises(LLMOutputError, match="JSON inválido"):
+        chat.complete_structured(system="s", user="u", output=Saida)
+
+
 def test_fake_chat_records_calls() -> None:
     chat = FakeChat("ok")
 

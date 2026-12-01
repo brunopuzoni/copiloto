@@ -1,3 +1,5 @@
+from pydantic import BaseModel
+
 from copiloto.llm import FakeChat
 from copiloto.rag import (
     FakeRetriever,
@@ -95,3 +97,16 @@ def test_sugerir_calls_once_when_the_opening_is_fine() -> None:
 
     assert len(chat.calls) == 1
     assert not gerada.regenerada
+
+
+def test_sugerir_keeps_the_first_suggestion_if_the_retry_fails() -> None:
+    class Outra(BaseModel):
+        x: int
+
+    chat = FakeChat(structured=[SIM, Outra(x=1)])  # 2ª chamada: saída inválida
+
+    gerada = sugerir("?", chat, FakeRetriever([A]))
+
+    assert gerada.sugestao == SIM
+    assert not gerada.regenerada
+    assert gerada.avisos

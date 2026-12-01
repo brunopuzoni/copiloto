@@ -4,6 +4,7 @@ A rota depende só de `Retriever`. A implementação real embeda a pergunta e bu
 pgvector; nos testes entra a `FakeRetriever`, que devolve trechos fixos.
 """
 
+import logging
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -12,11 +13,13 @@ from typing import Literal, Protocol
 from pydantic import BaseModel, Field
 
 from copiloto.embeddings import EmbeddingProvider
-from copiloto.llm import ChatProvider, ChatResult, somar_uso
+from copiloto.llm import ChatProvider, ChatResult, LLMOutputError, somar_uso
 from copiloto.prompts import SUGESTAO_SYSTEM
 from copiloto.store import SearchResult, connect, search, search_hybrid
 
 DEFAULT_K = 3
+
+logger = logging.getLogger(__name__)
 
 
 class SugestaoModelo(BaseModel):
@@ -152,12 +155,16 @@ def sugerir(
 
     palavra = abertura_categorica(sugestao)
     if palavra:
-        result = chat.complete_structured(
-            system=SUGESTAO_SYSTEM,
-            user=user + REVISAO_ABERTURA.format(palavra=palavra),
-            output=SugestaoModelo,
-        )
-        sugestao, uso, regenerada = result.output, somar_uso(uso, result.usage), True
+        try:
+            result = chat.complete_structured(
+                system=SUGESTAO_SYSTEM,
+                user=user + REVISAO_ABERTURA.format(palavra=palavra),
+                output=SugestaoModelo,
+            )
+            sugestao, uso, regenerada = result.output, somar_uso(uso, result.usage), True
+        except LLMOutputError:
+            # A segunda tentativa falhou: fica a primeira, que vai sair com o aviso.
+            logger.warning("Falha ao gerar de novo; mantendo a primeira sugestão")
 
     citadas = cited_numbers(
         " ".join([sugestao.resposta_cliente, *sugestao.confirmar_antes]), len(trechos)

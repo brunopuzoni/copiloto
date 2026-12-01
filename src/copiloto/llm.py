@@ -11,7 +11,7 @@ from typing import Any, Protocol
 
 import anthropic
 from anthropic.types import TextBlock
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from copiloto.config import Settings
 
@@ -125,14 +125,22 @@ class AnthropicChat:
     ) -> StructuredResult[M]:
         # O SDK gera o JSON Schema a partir do modelo Pydantic, manda em
         # output_config.format e valida a resposta de volta no mesmo tipo.
-        response = self._client.messages.parse(
-            model=self._model,
-            max_tokens=self._max_tokens,
-            output_config={"effort": self._effort},
-            output_format=output,
-            system=system,
-            messages=[{"role": "user", "content": user}],
-        )
+        try:
+            response = self._client.messages.parse(
+                model=self._model,
+                max_tokens=self._max_tokens,
+                output_config={"effort": self._effort},
+                output_format=output,
+                system=system,
+                messages=[{"role": "user", "content": user}],
+            )
+        except ValidationError as exc:
+            # Resposta cortada no meio do JSON (em geral max_tokens: o raciocínio do
+            # modelo também conta no limite). O SDK tenta validar e o pydantic falha
+            # antes de devolver a resposta, então o stop_reason não chega aqui.
+            raise LLMOutputError(
+                f"JSON inválido na saída estruturada: {exc.errors()[0]['msg']}"
+            ) from exc
         usage = self._result(response)
         # O schema é garantido só quando a resposta termina normalmente. Recusa ou corte
         # por max_tokens deixam parsed_output vazio, e aí não há o que devolver.
