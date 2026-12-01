@@ -98,6 +98,8 @@ def main() -> None:
             "sugestao": gerada.sugestao.model_dump(),
             "consulta": gerada.consulta,
             "regenerada": gerada.regenerada,
+            "cache_read_tokens": gerada.uso.cache_read_tokens,
+            "input_tokens": gerada.uso.input_tokens,
             "abertura_categorica": gerada.abertura_categorica,
         }
         linha = (
@@ -139,6 +141,9 @@ def main() -> None:
     regeneradas = sum(bool(reg["regenerada"]) for reg in registros)
     print(f"custo do copiloto: US$ {custo:.6f} ({len(resultados) + regeneradas} chamadas)")
     print(f"geradas de novo (abriam com sim/não): {regeneradas}")
+    lidos = sum(int(str(reg["cache_read_tokens"])) for reg in registros)
+    entrada = sum(int(str(reg["input_tokens"])) for reg in registros)
+    print(f"tokens de entrada do copiloto: {entrada} sem cache + {lidos} lidos do cache")
     if julgamentos:
         custo_juiz = sum(j.uso.cost_usd for j in julgamentos)
         print(f"fiel (juiz, nenhum grave): {sum(j.fiel for j in julgamentos)}/{len(julgamentos)}")

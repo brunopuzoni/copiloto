@@ -10,7 +10,7 @@ from functools import lru_cache
 from typing import Any, Protocol
 
 import anthropic
-from anthropic.types import TextBlock
+from anthropic.types import TextBlock, TextBlockParam
 from pydantic import BaseModel, ValidationError
 
 from copiloto.config import Settings
@@ -73,6 +73,42 @@ class LLMOutputError(RuntimeError):
     """O modelo não devolveu uma saída que valide contra o schema (recusa, corte etc.)."""
 
 
+class LLMIndisponivelError(RuntimeError):
+    """A API não atendeu: limite de uso, sobrecarga, rede, ou chave/créditos com problema.
+
+    `retentavel` diz se vale tentar de novo mais tarde (429, 5xx, rede) ou se precisa
+    de alguém mexer na conta (chave inválida ou expirada, sem crédito). O SDK já tentou
+    de novo 2 vezes, com espera, antes de chegar aqui.
+    """
+
+    def __init__(self, motivo: str, *, retentavel: bool) -> None:
+        super().__init__(motivo)
+        self.retentavel = retentavel
+
+
+def _traduzir_erro(exc: anthropic.APIError) -> LLMIndisponivelError | None:
+    """Erro do SDK -> LLMIndisponivelError, ou None se for erro nosso (400, 404...).
+
+    A ordem importa: as classes mais específicas primeiro. OverloadedError (529) é
+    subclasse de InternalServerError, e APITimeoutError de APIConnectionError.
+    """
+    if isinstance(exc, anthropic.RateLimitError):
+        return LLMIndisponivelError("limite de uso da API (429)", retentavel=True)
+    if isinstance(exc, anthropic.InternalServerError):
+        return LLMIndisponivelError(
+            f"API sobrecarregada ou com erro ({exc.status_code})", retentavel=True
+        )
+    if isinstance(exc, anthropic.APIConnectionError):
+        return LLMIndisponivelError("sem conexão com a API ou timeout", retentavel=True)
+    if isinstance(exc, anthropic.AuthenticationError | anthropic.PermissionDeniedError):
+        return LLMIndisponivelError(
+            "chave da API inválida, expirada ou sem permissão", retentavel=False
+        )
+    if isinstance(exc, anthropic.APIStatusError) and exc.type == "billing_error":
+        return LLMIndisponivelError("conta sem crédito na API", retentavel=False)
+    return None
+
+
 class ChatProvider(Protocol):
     def complete(self, system: str, user: str) -> ChatResult: ...
 
@@ -103,6 +139,17 @@ def estimate_cost(
     return total / 1_000_000
 
 
+def _system_em_cache(system: str) -> list[TextBlockParam]:
+    """System prompt como bloco com cache_control: o prefixo até aqui (schema de saída e
+    system) é igual em toda chamada, então vai para o cache por 5 minutos. A leitura do
+    cache custa 10% do preço de entrada; a escrita, 125%.
+
+    Abaixo do mínimo do modelo (512 tokens no Haiku 5.5) o cache é ignorado em silêncio,
+    sem erro: é o caso do prompt curto da reescrita. Confira em cache_read_tokens.
+    """
+    return [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]
+
+
 class AnthropicChat:
     def __init__(self, client: anthropic.Anthropic, settings: Settings) -> None:
         self._client = client
@@ -111,13 +158,16 @@ class AnthropicChat:
         self._effort = settings.llm_effort
 
     def complete(self, system: str, user: str) -> ChatResult:
-        response = self._client.messages.create(
-            model=self._model,
-            max_tokens=self._max_tokens,
-            output_config={"effort": self._effort},
-            system=system,
-            messages=[{"role": "user", "content": user}],
-        )
+        try:
+            response = self._client.messages.create(
+                model=self._model,
+                max_tokens=self._max_tokens,
+                output_config={"effort": self._effort},
+                system=_system_em_cache(system),
+                messages=[{"role": "user", "content": user}],
+            )
+        except anthropic.APIError as exc:
+            raise _traduzir_erro(exc) or exc from exc
         return self._result(response)
 
     def complete_structured[M: BaseModel](
@@ -131,9 +181,11 @@ class AnthropicChat:
                 max_tokens=self._max_tokens,
                 output_config={"effort": self._effort},
                 output_format=output,
-                system=system,
+                system=_system_em_cache(system),
                 messages=[{"role": "user", "content": user}],
             )
+        except anthropic.APIError as exc:
+            raise _traduzir_erro(exc) or exc from exc
         except ValidationError as exc:
             # Resposta cortada no meio do JSON (em geral max_tokens: o raciocínio do
             # modelo também conta no limite). O SDK tenta validar e o pydantic falha

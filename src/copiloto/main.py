@@ -1,3 +1,4 @@
+import logging
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException
@@ -5,10 +6,11 @@ from pydantic import BaseModel, Field
 
 from copiloto.config import Settings, get_settings
 from copiloto.embeddings import get_fastembed_provider
-from copiloto.llm import ChatProvider, LLMOutputError, build_chat
+from copiloto.llm import ChatProvider, LLMIndisponivelError, LLMOutputError, build_chat
 from copiloto.rag import PgRetriever, Retriever, sugerir
 
 app = FastAPI(title="Copiloto de Atendimento", version="0.1.0")
+logger = logging.getLogger(__name__)
 
 
 @app.get("/health")
@@ -71,6 +73,14 @@ def sugestao(
         gerada = sugerir(
             body.mensagem_cliente, chat, retriever, settings.rag_k, settings.rag_reescrever
         )
+    except LLMIndisponivelError as exc:
+        # 503: o serviço de que dependemos está fora agora. Retry-After só quando
+        # esperar resolve; chave expirada ou sem crédito precisa de alguém na conta.
+        logger.error("LLM indisponível: %s (retentável=%s)", exc, exc.retentavel)
+        headers = {"Retry-After": "30"} if exc.retentavel else None
+        raise HTTPException(
+            status_code=503, detail="o serviço de IA está indisponível", headers=headers
+        ) from exc
     except LLMOutputError as exc:
         # 502: o problema veio do serviço de que dependemos, não do pedido do cliente.
         raise HTTPException(

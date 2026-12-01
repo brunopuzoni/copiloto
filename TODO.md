@@ -32,8 +32,8 @@ Roadmap de estudo, uma fase por vez. Cada fase termina com algo demonstrável e,
 - [ ] `unaccent` no full-text: hoje "cartao" sem acento não casa com "cartão"
 - [x] Não abrir com "sim"/"não" quando a resposta depende de algo a confirmar: regra no prompt e, como o modelo às vezes ignora, checagem no código que gera de novo uma vez e, se insistir, devolve um aviso em `avisos`
 - [ ] Tabelas das políticas como frases no chunking (embedding de tabela Markdown é fraco)
-- [ ] Erros da API da Anthropic na rota (sem crédito, 429, timeout): hoje viram 500 (JSON cortado já vira 502)
-- [ ] Prompt caching do system prompt + schema (~600 tokens fixos por chamada desde a saída estruturada)
+- [x] Erros da API da Anthropic na rota: 429, 5xx, 529 e rede viram 503 com Retry-After; chave inválida e sem crédito viram 503 sem Retry-After; JSON cortado vira 502; 400 continua 500 (é bug nosso)
+- [x] Prompt caching do system prompt + schema (`cache_control` no system; mínimo de 512 tokens no Haiku 5.5, a reescrita fica abaixo e não entra)
 - [ ] Pool de conexões do Postgres (hoje abre uma conexão por pergunta)
 - [ ] Python idiomático: async, typing estrito, pydantic, DI do FastAPI, pytest com fixtures
 - [x] Logar tokens e custo desde a primeira chamada

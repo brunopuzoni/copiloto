@@ -2,8 +2,9 @@ from collections.abc import Iterator
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import BaseModel
 
-from copiloto.llm import FakeChat
+from copiloto.llm import FakeChat, LLMIndisponivelError, StructuredResult
 from copiloto.main import app, get_chat, get_retriever
 from copiloto.prompts import SUGESTAO_SYSTEM
 from copiloto.rag import FakeRetriever, SugestaoModelo, build_user_prompt
@@ -61,6 +62,32 @@ def test_sugestao_returns_502_when_model_gives_no_valid_output() -> None:
         app.dependency_overrides.clear()
 
     assert response.status_code == 502
+
+
+class ChatForaDoAr(FakeChat):
+    def __init__(self, retentavel: bool) -> None:
+        super().__init__()
+        self.retentavel = retentavel
+
+    def complete_structured[M: BaseModel](
+        self, system: str, user: str, output: type[M]
+    ) -> StructuredResult[M]:
+        raise LLMIndisponivelError("fora do ar", retentavel=self.retentavel)
+
+
+@pytest.mark.parametrize(("retentavel", "retry_after"), [(True, "30"), (False, None)])
+def test_sugestao_returns_503_when_the_llm_is_unavailable(
+    retentavel: bool, retry_after: str | None
+) -> None:
+    app.dependency_overrides[get_chat] = lambda: ChatForaDoAr(retentavel)
+    app.dependency_overrides[get_retriever] = lambda: FakeRetriever(TRECHOS)
+    try:
+        response = TestClient(app).post("/sugestao", json={"mensagem_cliente": "Oi"})
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 503
+    assert response.headers.get("retry-after") == retry_after
 
 
 def test_sugestao_rejects_empty_message(fake_chat: FakeChat) -> None:

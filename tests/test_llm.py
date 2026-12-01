@@ -2,12 +2,20 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import anthropic
+import httpx2
 import pytest
 from anthropic.types import TextBlock
 from pydantic import BaseModel, SecretStr
 
 from copiloto.config import Settings
-from copiloto.llm import AnthropicChat, FakeChat, LLMOutputError, build_chat, estimate_cost
+from copiloto.llm import (
+    AnthropicChat,
+    FakeChat,
+    LLMIndisponivelError,
+    LLMOutputError,
+    build_chat,
+    estimate_cost,
+)
 
 
 def test_estimate_cost_haiku() -> None:
@@ -69,6 +77,10 @@ def test_anthropic_chat_sends_cheap_params_and_reads_text() -> None:
     assert messages.kwargs["model"] == "claude-haiku-5-5"
     assert messages.kwargs["max_tokens"] == 512
     assert messages.kwargs["output_config"] == {"effort": "low"}
+    # System como bloco com cache_control: o prefixo fixo vai para o cache.
+    assert messages.kwargs["system"] == [
+        {"type": "text", "text": "Você é um copiloto.", "cache_control": {"type": "ephemeral"}}
+    ]
     assert result.text == "Olá, tudo certo."
     assert result.cost_usd == pytest.approx(0.0003)
 
@@ -130,3 +142,54 @@ def test_fake_chat_records_calls() -> None:
 def test_build_chat_without_key_fails() -> None:
     with pytest.raises(RuntimeError, match="ANTHROPIC_API_KEY"):
         build_chat(Settings(anthropic_api_key=SecretStr("")))
+
+
+REQ = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+
+
+def erro_http(status: int, tipo: str) -> anthropic.APIStatusError:
+    """Monta o erro que o SDK levantaria para essa resposta (mesma classe por status)."""
+    body = {"type": "error", "error": {"type": tipo, "message": "x"}}
+    response = httpx2.Response(status, request=REQ, json=body)
+    cliente = anthropic.Anthropic(api_key="x")
+    return cliente._make_status_error("x", body=body, response=response)
+
+
+@pytest.mark.parametrize(
+    ("erro", "retentavel"),
+    [
+        (erro_http(429, "rate_limit_error"), True),
+        (erro_http(529, "overloaded_error"), True),
+        (erro_http(500, "api_error"), True),
+        (anthropic.APITimeoutError(request=REQ), True),
+        (erro_http(401, "authentication_error"), False),
+        (erro_http(402, "billing_error"), False),
+    ],
+)
+def test_api_failures_become_llm_indisponivel(erro: Exception, retentavel: bool) -> None:
+    chat, messages = make_chat(make_response())
+
+    def falha(**kwargs: Any) -> Any:
+        raise erro
+
+    messages.create = falha  # type: ignore[method-assign]
+    messages.parse = falha  # type: ignore[method-assign]
+
+    with pytest.raises(LLMIndisponivelError) as exc:
+        chat.complete(system="s", user="u")
+    assert exc.value.retentavel is retentavel
+    with pytest.raises(LLMIndisponivelError):
+        chat.complete_structured(system="s", user="u", output=Saida)
+
+
+def test_our_own_request_errors_are_not_hidden() -> None:
+    # 400 é bug nosso (parâmetro errado): tem que aparecer como está, não como 503.
+    chat, messages = make_chat(make_response())
+
+    def falha(**kwargs: Any) -> Any:
+        raise erro_http(400, "invalid_request_error")
+
+    messages.create = falha  # type: ignore[method-assign]
+
+    with pytest.raises(anthropic.BadRequestError):
+        chat.complete(system="s", user="u")
