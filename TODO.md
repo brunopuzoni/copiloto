@@ -42,7 +42,7 @@ Roadmap de estudo, uma fase por vez. Cada fase termina com algo demonstrável e,
 - [ ] Padrão "LLM extrai, regras decidem": a tool retorna dado estruturado e uma regra determinística decide
 - [ ] Guardrails próprios: mascarar PII, recusar fora de escopo
 - [x] Golden set inicial: 14 casos em `data/eval/golden.jsonl` (2 fora do escopo) e checagens determinísticas: seção recuperada, citação e fatos por regex (`scripts/eval_sugestao.py`, resultados em `data/eval/runs/`)
-- [ ] Crescer o golden set para ~30 casos (com 14, 1 caso = 7 pontos percentuais, e a variação do modelo já muda 1 caso entre rodadas)
+- [x] Golden set com 32 casos (3 fora do escopo, 1 com instrução injetada): com 14, 1 caso = 7 pontos percentuais e o ruído do juiz já mudava 2
 - [x] LLM-as-judge de fidelidade (`juiz.py`, `scripts/julgar_run.py`): problemas por frase com gravidade, fiel = nenhum grave. O juiz muda de ideia em ~3/14 casos entre repetições, então diferença de até 2 em "fiel" é ruído
 - [ ] Juiz por maioria de 3 repetições, se o ruído atrapalhar as comparações
 - [ ] Evals no CI com limiar mínimo (golden set completo em job manual, para controlar custo)
