@@ -5,6 +5,7 @@ from copiloto.juiz import (
     build_juiz_prompt,
     descrever_problemas,
     julgar,
+    nao_e_problema,
 )
 from copiloto.llm import FakeChat
 from copiloto.rag import SugestaoModelo
@@ -67,3 +68,28 @@ def test_problems_are_listed_grave_first() -> None:
 
     assert linhas[0].startswith("grave (contradicao)")
     assert linhas[1].startswith("leve (sem_suporte)")
+
+
+def test_a_listed_non_problem_is_discarded_and_does_not_count() -> None:
+    nao_problema = Problema(
+        frase="A segunda via custa R$ 15 [1].",
+        motivo="Tem suporte no trecho; não há problema aqui.",
+        tipo="sem_suporte",
+        gravidade="grave",
+    )
+    j = julgar(FakeChat(structured=veredito(nao_problema, LEVE)), "?", TRECHOS, SUGESTAO)
+
+    assert j.fiel
+    assert j.problemas == [LEVE]
+    assert j.descartados == [nao_problema]
+    assert descrever_problemas(j)[-1].startswith("descartado:")
+
+
+def test_a_real_problem_that_mentions_support_is_kept() -> None:
+    # "não tem suporte" é problema de verdade: o filtro não pode pegar isso.
+    assert not nao_e_problema(GRAVE)
+    assert not nao_e_problema(LEVE.model_copy(update={"motivo": "não tem suporte nos trechos"}))
+
+
+def test_judge_prompt_treats_unlisted_offers_as_unsupported() -> None:
+    assert "se quiser, posso" in JUIZ_SYSTEM
