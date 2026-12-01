@@ -12,6 +12,9 @@ Roadmap de estudo, uma fase por vez. Cada fase termina com algo demonstrável e,
 - [x] Primeira chamada ao `claude-haiku-5-5` via `llm.py`, logando tokens e custo
 
 ## Fase 1: RAG com banco local (LLM via Anthropic até o Bedrock liberar)
+
+**Fechada em 2026-12-01.** Linha de base final com 32 casos (run `20261201-014627`, k=5, busca híbrida, trechos): 30/32 passando, 29/32 fiéis pelo juiz, US$ 0,022 por rodada com juiz. Decisões nos ADRs [0004](docs/adr/0004-rag-fase-1.md), [0005](docs/adr/0005-busca-hibrida.md) e [0006](docs/adr/0006-juiz-e-contexto.md). Os itens abertos abaixo ficaram como melhorias, não bloqueiam a Fase 2.
+
 - [x] Docs de exemplo em `data/docs/`: 6 políticas fictícias de cartão do "Banco Exemplo", sem dados reais
 - [x] `ChatProvider` como `typing.Protocol`, com `AnthropicChat` e `FakeChat` para testes
 - [x] `EmbeddingProvider` como `typing.Protocol`, com embeddings locais (`fastembed`) e fake para testes
@@ -39,6 +42,10 @@ Roadmap de estudo, uma fase por vez. Cada fase termina com algo demonstrável e,
 - [x] Logar tokens e custo desde a primeira chamada
 
 ## Fase 2: Agente, tools e evals
+
+Ponto de partida: as falhas que sobraram na Fase 1 são de regra, não de busca. O modelo lê a política certa e erra a conclusão (`cartao-virtual` inventou condição; `limite-apos-pagamento` trocou "em até 1 dia útil" por "assim que"). Por isso a Fase 2 começa pelo "LLM extrai, regras decidem".
+
+- [ ] Extração estruturada da mensagem do cliente (data da compra, valor, motivo, se reconhece a compra) e regras em código para os prazos e condições (90 dias, R$ 1.000, perda x roubo); medir com o golden set atual contra a linha de base da Fase 1
 - [ ] Tool calling via Bedrock Converse API com sistemas mock (`consultar_contestacao`, `consultar_cartao`)
 - [ ] Padrão "LLM extrai, regras decidem": a tool retorna dado estruturado e uma regra determinística decide
 - [ ] Guardrails próprios: mascarar PII, recusar fora de escopo
