@@ -1,11 +1,14 @@
 from collections.abc import Iterator
+from datetime import date
 
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
+from copiloto.config import Settings, get_settings
+from copiloto.extracao import ExtracaoCaso, QuandoFoi
 from copiloto.llm import FakeChat, LLMIndisponivelError, StructuredResult
-from copiloto.main import app, get_chat, get_retriever
+from copiloto.main import app, get_chat, get_hoje, get_retriever
 from copiloto.prompts import SUGESTAO_SYSTEM
 from copiloto.rag import FakeRetriever, SugestaoModelo, build_user_prompt
 from copiloto.store import SearchResult
@@ -29,6 +32,8 @@ def fake_chat() -> Iterator[FakeChat]:
     fake = FakeChat(structured=SAIDA)
     app.dependency_overrides[get_chat] = lambda: fake
     app.dependency_overrides[get_retriever] = lambda: FakeRetriever(TRECHOS)
+    # Caminho sem as regras: uma chamada só. O caminho com regras tem teste próprio.
+    app.dependency_overrides[get_settings] = lambda: Settings(rag_regras=False)
     yield fake
     app.dependency_overrides.clear()
 
@@ -97,3 +102,22 @@ def test_sugestao_rejects_empty_message(fake_chat: FakeChat) -> None:
 
     assert response.status_code == 422
     assert fake_chat.calls == []
+
+
+def test_sugestao_with_rules_uses_the_injected_date() -> None:
+    extracao = ExtracaoCaso(
+        tipo_caso="compra_nao_reconhecida", data_compra=QuandoFoi(quantidade=1, unidade="dias")
+    )
+    fake = FakeChat(structured=[extracao, SAIDA])
+    app.dependency_overrides[get_chat] = lambda: fake
+    app.dependency_overrides[get_retriever] = lambda: FakeRetriever(TRECHOS)
+    app.dependency_overrides[get_settings] = lambda: Settings(rag_regras=True)
+    app.dependency_overrides[get_hoje] = lambda: date(2026, 12, 1)
+    try:
+        response = TestClient(app).post("/sugestao", json={"mensagem_cliente": "compra ontem"})
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    prompt = fake.calls[1][1]
+    assert "A compra de 30/11/2026 foi há 1 dia" in prompt

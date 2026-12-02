@@ -106,6 +106,10 @@ def data_br(d: date) -> str:
     return d.strftime("%d/%m/%Y")
 
 
+def plural(n: int, singular: str, plural: str) -> str:
+    return f"{n} {singular if n == 1 else plural}"
+
+
 # --- POL-CART-001: contestação de compra não reconhecida ---------------------------
 
 
@@ -125,6 +129,7 @@ def prazo_contestacao(data_compra: date | None, hoje: date) -> Decisao:
             perguntar="Qual a data da compra contestada?",
         )
     dias = (hoje - data_compra).days
+    n_dias = plural(dias, "dia", "dias")
     valores = {"data_compra": data_br(data_compra), "dias_desde_a_compra": str(dias)}
     if dias <= PRAZO_CONTESTACAO_DIAS:
         limite = data_compra + timedelta(days=PRAZO_CONTESTACAO_DIAS)
@@ -132,7 +137,7 @@ def prazo_contestacao(data_compra: date | None, hoje: date) -> Decisao:
             pol,
             regra,
             "dentro_do_prazo",
-            f"A compra de {data_br(data_compra)} foi há {dias} dias: está dentro do prazo "
+            f"A compra de {data_br(data_compra)} foi há {n_dias}: está dentro do prazo "
             f"de {PRAZO_CONTESTACAO_DIAS} dias corridos, que vai até {data_br(limite)}.",
             valores,
         )
@@ -140,7 +145,7 @@ def prazo_contestacao(data_compra: date | None, hoje: date) -> Decisao:
         pol,
         regra,
         "fora_do_prazo",
-        f"A compra de {data_br(data_compra)} foi há {dias} dias: passou o prazo de "
+        f"A compra de {data_br(data_compra)} foi há {n_dias}: passou o prazo de "
         f"{PRAZO_CONTESTACAO_DIAS} dias corridos. A contestação só pode ser aberta com "
         "aprovação da supervisão, e o crédito provisório não se aplica.",
         valores,
@@ -260,13 +265,14 @@ def responsabilidade_compras(
             perguntar="Quanto tempo antes do bloqueio a compra foi feita?",
         )
     horas = horas_antes_do_bloqueio
+    n_horas = plural(horas, "hora", "horas")
     valores = {"horas_antes_do_bloqueio": str(horas)}
     if horas > HORAS_ANTES_DO_BLOQUEIO:
         return Decisao(
             pol,
             regra,
             "caso_a_caso",
-            f"A compra foi {horas} horas antes do bloqueio, fora das {HORAS_ANTES_DO_BLOQUEIO} "
+            f"A compra foi {n_horas} antes do bloqueio, fora das {HORAS_ANTES_DO_BLOQUEIO} "
             "horas: a política só prevê análise caso a caso para compras com chip e senha "
             "feitas antes desse período.",
             valores,
@@ -276,7 +282,7 @@ def responsabilidade_compras(
             pol,
             regra,
             FALTA_DADO,
-            f"A compra foi {horas} horas antes do bloqueio, dentro das "
+            f"A compra foi {n_horas} antes do bloqueio, dentro das "
             f"{HORAS_ANTES_DO_BLOQUEIO} horas: pode ser contestada pela POL-CART-001 se o "
             "cliente não compartilhou a senha.",
             valores,
@@ -287,7 +293,7 @@ def responsabilidade_compras(
             pol,
             regra,
             "fora_da_regra_72h",
-            f"A compra foi {horas} horas antes do bloqueio, mas o cliente compartilhou a "
+            f"A compra foi {n_horas} antes do bloqueio, mas o cliente compartilhou a "
             f"senha: a regra das {HORAS_ANTES_DO_BLOQUEIO} horas não se aplica, e a política "
             "não diz o que acontece nesse caso.",
             {**valores, "compartilhou_senha": "sim"},
@@ -296,7 +302,7 @@ def responsabilidade_compras(
         pol,
         regra,
         "contestavel",
-        f"A compra foi {horas} horas antes do bloqueio, dentro das {HORAS_ANTES_DO_BLOQUEIO} "
+        f"A compra foi {n_horas} antes do bloqueio, dentro das {HORAS_ANTES_DO_BLOQUEIO} "
         "horas, e o cliente não compartilhou a senha: pode ser contestada pela POL-CART-001.",
         {**valores, "compartilhou_senha": "não"},
     )
@@ -340,7 +346,8 @@ def cartao_provisorio() -> Decisao:
         "POL-CART-002",
         "Segunda via",
         "informar",
-        "Um cartão virtual provisório fica disponível no aplicativo em até 1 hora após o bloqueio.",
+        "Um cartão virtual provisório fica disponível no aplicativo em até 1 hora após o "
+        "bloqueio; a política não põe outra condição.",
     )
 
 
@@ -368,6 +375,7 @@ def prazo_disputa(data_prevista_entrega: date | None, hoje: date) -> Decisao:
             perguntar="Qual era a data prevista de entrega?",
         )
     dias = (hoje - data_prevista_entrega).days
+    n_dias = plural(dias, "dia", "dias")
     abre = data_prevista_entrega + timedelta(days=DISPUTA_DE_DIAS)
     fecha = data_prevista_entrega + timedelta(days=DISPUTA_ATE_DIAS)
     prevista = data_br(data_prevista_entrega)
@@ -382,7 +390,7 @@ def prazo_disputa(data_prevista_entrega: date | None, hoje: date) -> Decisao:
             pol,
             regra,
             "ainda_nao",
-            f"A entrega estava prevista para {prevista}, há {dias} dias: a disputa só pode "
+            f"A entrega estava prevista para {prevista}, há {n_dias}: a disputa só pode "
             f"ser aberta a partir de {DISPUTA_DE_DIAS} dias corridos depois dessa data, ou "
             f"seja, a partir de {data_br(abre)}.",
             valores,
@@ -392,7 +400,7 @@ def prazo_disputa(data_prevista_entrega: date | None, hoje: date) -> Decisao:
             pol,
             regra,
             "dentro_do_prazo",
-            f"A entrega estava prevista para {prevista}, há {dias} dias: a disputa pode ser "
+            f"A entrega estava prevista para {prevista}, há {n_dias}: a disputa pode ser "
             f"aberta agora, até {data_br(fecha)} ({DISPUTA_ATE_DIAS} dias corridos depois).",
             valores,
         )
@@ -400,7 +408,7 @@ def prazo_disputa(data_prevista_entrega: date | None, hoje: date) -> Decisao:
         pol,
         regra,
         "fora_do_prazo",
-        f"A entrega estava prevista para {prevista}, há {dias} dias: passou o prazo de "
+        f"A entrega estava prevista para {prevista}, há {n_dias}: passou o prazo de "
         f"{DISPUTA_ATE_DIAS} dias corridos para abrir a disputa.",
         valores,
     )

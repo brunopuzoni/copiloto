@@ -74,7 +74,7 @@ def main() -> None:
         trechos = remontar_trechos(registro)
         julgamentos: list[Julgamento] = []
         for i in range(n):
-            j = julgar(juiz, caso["pergunta"], trechos, sugestao)
+            j = julgar(juiz, caso["pergunta"], trechos, sugestao, registro.get("fatos", ""))
             julgamentos.append(j)
             fieis_por_rep[i] += j.fiel
             leves_por_rep[i] += len(j.leves)

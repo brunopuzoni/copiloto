@@ -4,14 +4,17 @@ Gasta tokens: com 32 casos e k=5 sai por volta de US$ 0,012. Com --juiz, cada
 sugestão também passa pelo LLM juiz (juiz.py), que confere a fidelidade aos trechos.
 Cada rodada é salva em data/eval/runs/ (fora do git) para comparar com as anteriores.
 
+Com --regras, o LLM extrai os dados do caso e as regras em código decidem prazos e
+valores (ADR 0007). A data de referência é o "hoje" do caso no golden, ou HOJE_PADRAO.
+
 Uso: uv run python scripts/eval_sugestao.py [--k 5] [--busca hibrida] [--reescrever]
-                                           [--documentos 2] [--juiz] [--verbose]
+                                           [--documentos 2] [--regras] [--juiz] [--verbose]
 """
 
 import argparse
 import json
 from dataclasses import asdict
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 from copiloto.config import get_settings
@@ -22,6 +25,8 @@ from copiloto.llm import ChatProvider, LLMOutputError, build_chat
 from copiloto.rag import PgRetriever, sugerir
 
 EVAL_DIR = Path(__file__).resolve().parent.parent / "data" / "eval"
+# Data fixa para as rodadas serem comparáveis entre dias diferentes.
+HOJE_PADRAO = date(2026, 12, 1)
 
 
 def marca(ok: bool) -> str:
@@ -54,6 +59,12 @@ def main() -> None:
         default=settings.rag_reescrever,
         help="reescreve a pergunta nos termos das políticas antes da busca",
     )
+    parser.add_argument(
+        "--regras",
+        action=argparse.BooleanOptionalAction,
+        default=settings.rag_regras,
+        help="extrai os dados do caso e decide prazos e valores em código",
+    )
     parser.add_argument("--juiz", action="store_true", help="julga a fidelidade com um LLM")
     parser.add_argument("--juiz-modelo", default=settings.juiz_model)
     parser.add_argument("--verbose", action="store_true", help="mostra os casos que falharam")
@@ -77,13 +88,25 @@ def main() -> None:
     print(f"k={args.k} busca={args.busca} peso_texto={args.peso_texto:g}", end="")
     print(" reescrita" if args.reescrever else "", end="")
     print(f" documentos={args.documentos}" if args.documentos else "", end="")
+    print(" regras" if args.regras else "", end="")
     print(f" juiz={args.juiz_modelo}" if juiz else "")
     print(f"{'caso':<28} recup citou fatos" + (" fiel" if juiz else ""))
     for caso in casos:
         try:
-            gerada = sugerir(caso.pergunta, chat, retriever, args.k, args.reescrever)
+            hoje = date.fromisoformat(caso.hoje) if caso.hoje else HOJE_PADRAO
+            gerada = sugerir(
+                caso.pergunta,
+                chat,
+                retriever,
+                args.k,
+                args.reescrever,
+                regras=args.regras,
+                hoje=hoje,
+            )
             julgamento = (
-                julgar(juiz, caso.pergunta, gerada.trechos, gerada.sugestao) if juiz else None
+                julgar(juiz, caso.pergunta, gerada.trechos, gerada.sugestao, gerada.fatos)
+                if juiz
+                else None
             )
         except LLMOutputError as exc:
             print(f"{caso.id:<28} erro: {exc}")
@@ -101,6 +124,9 @@ def main() -> None:
             "cache_read_tokens": gerada.uso.cache_read_tokens,
             "input_tokens": gerada.uso.input_tokens,
             "abertura_categorica": gerada.abertura_categorica,
+            "extracao": gerada.extracao.model_dump(mode="json") if gerada.extracao else None,
+            "decisoes": [asdict(d) for d in gerada.decisoes],
+            "fatos": gerada.fatos,
         }
         linha = (
             f"{caso.id:<28} {marca(r.recuperou)}   {marca(r.citou)}   {marca(not r.fatos_faltando)}"
@@ -125,6 +151,8 @@ def main() -> None:
             print(f"    resposta: {gerada.sugestao.resposta_cliente}")
             print(f"    confirmar: {gerada.sugestao.confirmar_antes}")
             print(f"    trechos: {trechos}")
+            for d in gerada.decisoes:
+                print(f"    regra: {d.politica} > {d.regra}: {d.resultado}")
             if r.secoes_faltando:
                 print(f"    seções faltando: {r.secoes_faltando}")
             if r.fatos_faltando:
@@ -139,7 +167,9 @@ def main() -> None:
     print(f"  citou:     {sum(r.citou for r in resultados)}/{total}")
     print(f"  fatos:     {sum(not r.fatos_faltando for r in resultados)}/{total}")
     regeneradas = sum(bool(reg["regenerada"]) for reg in registros)
-    print(f"custo do copiloto: US$ {custo:.6f} ({len(resultados) + regeneradas} chamadas)")
+    extracoes = sum(reg["extracao"] is not None for reg in registros)
+    chamadas = len(resultados) + regeneradas + extracoes
+    print(f"custo do copiloto: US$ {custo:.6f} ({chamadas} chamadas, {extracoes} extrações)")
     print(f"geradas de novo (abriam com sim/não): {regeneradas}")
     lidos = sum(int(str(reg["cache_read_tokens"])) for reg in registros)
     entrada = sum(int(str(reg["input_tokens"])) for reg in registros)
@@ -153,6 +183,7 @@ def main() -> None:
     sufixo = f"-peso{args.peso_texto:g}" if args.busca == "hibrida" else ""
     sufixo += "-reesc" if args.reescrever else ""
     sufixo += f"-docs{args.documentos}" if args.documentos else ""
+    sufixo += "-regras" if args.regras else ""
     sufixo += "-juiz" if juiz else ""
     runs = EVAL_DIR / "runs"
     runs.mkdir(exist_ok=True)

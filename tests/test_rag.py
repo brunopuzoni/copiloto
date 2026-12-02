@@ -1,7 +1,10 @@
+from datetime import date
+
 from pydantic import BaseModel
 
+from copiloto.extracao import ExtracaoCaso, QuandoFoi
 from copiloto.llm import FakeChat
-from copiloto.prompts import REESCRITA_SYSTEM
+from copiloto.prompts import EXTRACAO_SYSTEM, REESCRITA_SYSTEM, SUGESTAO_SYSTEM
 from copiloto.rag import (
     FakeRetriever,
     SugestaoModelo,
@@ -158,3 +161,74 @@ def test_most_relevant_documents_sum_the_scores_of_their_passages() -> None:
 
     assert ids == ["POL-CART-006", "POL-CART-002"]
     assert scores == {"POL-CART-006": 0.8, "POL-CART-002": 0.6}
+
+
+HOJE = date(2026, 12, 1)
+EXTRACAO_FORA_DO_PRAZO = ExtracaoCaso(
+    tipo_caso="compra_nao_reconhecida",
+    assuntos=["prazo_contestacao"],
+    data_compra=QuandoFoi(quantidade=4, unidade="meses"),
+)
+
+
+def test_with_rules_the_decided_facts_go_between_passages_and_message() -> None:
+    chat = FakeChat(structured=[EXTRACAO_FORA_DO_PRAZO, SEM_SIM])
+
+    gerada = sugerir(
+        "faz 4 meses, dá pra contestar?", chat, FakeRetriever([A]), regras=True, hoje=HOJE
+    )
+
+    assert len(chat.calls) == 2  # extração + sugestão
+    assert chat.calls[0][0] == EXTRACAO_SYSTEM
+    system, user = chat.calls[1]
+    assert system == SUGESTAO_SYSTEM  # o system não muda: continua no cache
+    assert (
+        user.index("</trechos>")
+        < user.index("<fatos_decididos>")
+        < user.index("<mensagem_cliente>")
+    )
+    assert "POL-CART-001 > Prazo para contestar: fora_do_prazo." in user
+    assert "data de hoje (01/12/2026)" in user
+    assert [d.resultado for d in gerada.decisoes] == ["fora_do_prazo"]
+    assert gerada.extracao == EXTRACAO_FORA_DO_PRAZO
+    assert gerada.fatos in user
+
+
+def test_missing_data_tells_the_model_what_to_ask() -> None:
+    sem_data = EXTRACAO_FORA_DO_PRAZO.model_copy(update={"data_compra": None})
+    chat = FakeChat(structured=[sem_data, SEM_SIM])
+
+    gerada = sugerir("dá pra contestar?", chat, FakeRetriever([A]), regras=True, hoje=HOJE)
+
+    assert "falta_dado" in gerada.fatos
+    assert "Perguntar ao cliente: Qual a data da compra contestada?" in gerada.fatos
+
+
+def test_without_rules_the_prompt_is_the_same_as_before() -> None:
+    chat = FakeChat(structured=SEM_SIM)
+
+    gerada = sugerir("?", chat, FakeRetriever([A]), hoje=HOJE)
+
+    assert chat.calls == [(SUGESTAO_SYSTEM, build_user_prompt("?", [A]))]
+    assert gerada.fatos == ""
+    assert gerada.decisoes == []
+
+
+def test_no_rule_applies_no_block() -> None:
+    chat = FakeChat(structured=[ExtracaoCaso(tipo_caso="outro"), SEM_SIM])
+
+    gerada = sugerir("?", chat, FakeRetriever([A]), regras=True, hoje=HOJE)
+
+    assert chat.calls[1][1] == build_user_prompt("?", [A])
+    assert gerada.fatos == ""
+
+
+def test_a_failed_extraction_falls_back_to_the_plain_prompt() -> None:
+    # Só tem SugestaoModelo: a extração recebe o tipo errado e dá LLMOutputError.
+    chat = FakeChat(structured=SEM_SIM)
+
+    gerada = sugerir("?", chat, FakeRetriever([A]), regras=True, hoje=HOJE)
+
+    assert gerada.sugestao == SEM_SIM
+    assert gerada.extracao is None
+    assert chat.calls[-1] == (SUGESTAO_SYSTEM, build_user_prompt("?", [A]))

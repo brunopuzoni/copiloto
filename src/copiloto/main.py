@@ -1,4 +1,5 @@
 import logging
+from datetime import date
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException
@@ -32,6 +33,12 @@ def get_retriever(settings: Annotated[Settings, Depends(get_settings)]) -> Retri
         peso_texto=settings.rag_peso_texto,
         documentos=settings.rag_documentos,
     )
+
+
+def get_hoje() -> date:
+    # Uma dependência só para a data: os testes trocam por uma data fixa, e as regras
+    # de prazo ficam determinísticas.
+    return date.today()
 
 
 class SugestaoRequest(BaseModel):
@@ -68,10 +75,17 @@ def sugestao(
     chat: Annotated[ChatProvider, Depends(get_chat)],
     retriever: Annotated[Retriever, Depends(get_retriever)],
     settings: Annotated[Settings, Depends(get_settings)],
+    hoje: Annotated[date, Depends(get_hoje)],
 ) -> SugestaoResponse:
     try:
         gerada = sugerir(
-            body.mensagem_cliente, chat, retriever, settings.rag_k, settings.rag_reescrever
+            body.mensagem_cliente,
+            chat,
+            retriever,
+            settings.rag_k,
+            settings.rag_reescrever,
+            regras=settings.rag_regras,
+            hoje=hoje,
         )
     except LLMIndisponivelError as exc:
         # 503: o serviço de que dependemos está fora agora. Retry-After só quando

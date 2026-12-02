@@ -121,12 +121,27 @@ def descrever_problemas(j: Julgamento) -> list[str]:
     return linhas
 
 
+# Com as regras ligadas, o copiloto também recebe fatos calculados em código (a compra
+# foi há 122 dias, o prazo vence em tal data). Eles não estão nos trechos, então o juiz
+# os marcaria como sem suporte. Esta nota vai no conteúdo, e só quando há fatos: com a
+# flag desligada, o prompt do juiz é exatamente o de antes.
+NOTA_FATOS_JUIZ = (
+    "O copiloto também recebeu os fatos abaixo, calculados em código a partir da "
+    "mensagem e das regras das políticas. Eles contam como suporte, como os trechos."
+)
+
+
 def build_juiz_prompt(
-    mensagem_cliente: str, trechos: Sequence[SearchResult], sugestao: SugestaoModelo
+    mensagem_cliente: str,
+    trechos: Sequence[SearchResult],
+    sugestao: SugestaoModelo,
+    fatos: str = "",
 ) -> str:
     confirmar = "\n".join(f"- {item}" for item in sugestao.confirmar_antes) or "(nenhum)"
+    fatos = f"{NOTA_FATOS_JUIZ}\n{fatos}\n\n" if fatos else ""
     return (
         f"<trechos>\n{format_context(trechos)}\n</trechos>\n\n"
+        f"{fatos}"
         f"<mensagem_cliente>\n{mensagem_cliente}\n</mensagem_cliente>\n\n"
         f"<sugestao>\n<resposta_cliente>\n{sugestao.resposta_cliente}\n</resposta_cliente>\n"
         f"<confirmar_antes>\n{confirmar}\n</confirmar_antes>\n</sugestao>"
@@ -138,10 +153,11 @@ def julgar(
     mensagem_cliente: str,
     trechos: Sequence[SearchResult],
     sugestao: SugestaoModelo,
+    fatos: str = "",
 ) -> Julgamento:
     result = chat.complete_structured(
         system=JUIZ_SYSTEM,
-        user=build_juiz_prompt(mensagem_cliente, trechos, sugestao),
+        user=build_juiz_prompt(mensagem_cliente, trechos, sugestao, fatos),
         output=Veredito,
     )
     return Julgamento(veredito=result.output, uso=result.usage)

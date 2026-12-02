@@ -45,6 +45,9 @@ class Settings(BaseSettings):
     # Parent document retrieval: quantas políticas inteiras mandar ao modelo, escolhidas
     # pelos k trechos da busca. 0 = manda só os trechos. As políticas têm ~250 palavras.
     rag_documentos: int = 0
+    # "O LLM extrai, as regras decidem" (ADR 0007): uma chamada curta extrai os dados do
+    # caso e regras em código decidem prazos e valores, que entram no prompt como fatos.
+    rag_regras: bool = False
 
 
 @lru_cache

@@ -7,14 +7,17 @@ pgvector; nos testes entra a `FakeRetriever`, que devolve trechos fixos.
 import logging
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import date
 from typing import Literal, Protocol
 
 from pydantic import BaseModel, Field
 
 from copiloto.embeddings import EmbeddingProvider
+from copiloto.extracao import ExtracaoCaso, extrair
 from copiloto.llm import ChatProvider, ChatResult, LLMOutputError, somar_uso
-from copiloto.prompts import REESCRITA_SYSTEM, SUGESTAO_SYSTEM
+from copiloto.prompts import FATOS_INSTRUCAO, REESCRITA_SYSTEM, SUGESTAO_SYSTEM
+from copiloto.regras import Decisao, data_br, decidir
 from copiloto.store import SearchResult, connect, get_documents, search, search_hybrid
 
 DEFAULT_K = 3
@@ -108,11 +111,30 @@ def format_context(results: Sequence[SearchResult]) -> str:
     return "\n\n".join(blocos)
 
 
-def build_user_prompt(mensagem_cliente: str, results: Sequence[SearchResult]) -> str:
+def formatar_fatos(decisoes: Sequence[Decisao], hoje: date) -> str:
+    """Bloco <fatos_decididos> para o prompt; vazio se nenhuma regra se aplicou."""
+    if not decisoes:
+        return ""
+    linhas = []
+    for d in decisoes:
+        linha = f"- {d.politica} > {d.regra}: {d.resultado}. {d.motivo}"
+        if d.perguntar:
+            linha += f" Perguntar ao cliente: {d.perguntar}"
+        linhas.append(linha)
+    instrucao = FATOS_INSTRUCAO.format(hoje=data_br(hoje))
+    return f"<fatos_decididos>\n{instrucao}\n" + "\n".join(linhas) + "\n</fatos_decididos>"
+
+
+def build_user_prompt(
+    mensagem_cliente: str, results: Sequence[SearchResult], fatos: str = ""
+) -> str:
     # Trechos primeiro e a mensagem por último: o modelo lê o material antes da tarefa.
-    # As tags separam o que é documento do que é texto do cliente.
+    # As tags separam o que é documento do que é texto do cliente. Os fatos decididos
+    # pelas regras, quando há, ficam entre os dois.
+    fatos = f"{fatos}\n\n" if fatos else ""
     return (
         f"<trechos>\n{format_context(results)}\n</trechos>\n\n"
+        f"{fatos}"
         f"<mensagem_cliente>\n{mensagem_cliente}\n</mensagem_cliente>"
     )
 
@@ -176,6 +198,11 @@ class SugestaoGerada:
     consulta: str = ""  # o que foi para a busca (a mensagem, ou ela + a reescrita)
     regenerada: bool = False  # a primeira abriu com "sim"/"não" e foi gerada de novo
     abertura_categorica: bool = False  # mesmo depois de gerar de novo
+    # Só com as regras ligadas: o que o modelo extraiu, o que as regras decidiram e o
+    # bloco que foi para o prompt (o juiz recebe o mesmo bloco).
+    extracao: ExtracaoCaso | None = None
+    decisoes: list[Decisao] = field(default_factory=list)
+    fatos: str = ""
 
     @property
     def avisos(self) -> list[str]:
@@ -193,8 +220,15 @@ def sugerir(
     retriever: Retriever,
     k: int = DEFAULT_K,
     reescrever: bool = False,
+    regras: bool = False,
+    hoje: date | None = None,
 ) -> SugestaoGerada:
     """O fluxo inteiro do RAG: busca, monta o prompt, chama o modelo e acha as citações.
+
+    Com `regras`, antes de tudo o modelo extrai os dados do caso e as regras em código
+    decidem prazos e valores (data de referência `hoje`, que o eval fixa). As decisões
+    entram no prompt como fatos que a resposta não pode contradizer. Se a extração
+    falhar, segue sem os fatos: é o mesmo caminho de antes.
 
     Se a sugestão abre com "sim"/"não" e ainda tem algo a confirmar, gera de novo uma
     vez, dizendo ao modelo o que corrigir. Se insistir, a sugestão sai com um aviso.
@@ -204,12 +238,23 @@ def sugerir(
     if reescrever:
         uso_reescrita = reescrever_pergunta(chat, mensagem_cliente)
         consulta = consulta_de_busca(mensagem_cliente, uso_reescrita.text)
+    hoje = hoje or date.today()
+    extracao, decisoes, uso_extracao = None, [], None
+    if regras:
+        try:
+            extraida = extrair(chat, mensagem_cliente, hoje)
+            extracao, uso_extracao = extraida.extracao, extraida.uso
+            decisoes = decidir(extraida.fatos, hoje)
+        except LLMOutputError:
+            logger.warning("Falha na extração; seguindo sem os fatos decididos")
+    fatos = formatar_fatos(decisoes, hoje)
     trechos = retriever.retrieve(consulta, k)
-    user = build_user_prompt(mensagem_cliente, trechos)
+    user = build_user_prompt(mensagem_cliente, trechos, fatos)
     result = chat.complete_structured(system=SUGESTAO_SYSTEM, user=user, output=SugestaoModelo)
     sugestao, uso, regenerada = result.output, result.usage, False
-    if uso_reescrita:
-        uso = somar_uso(uso_reescrita, uso)
+    for anterior in (uso_extracao, uso_reescrita):
+        if anterior:
+            uso = somar_uso(anterior, uso)
 
     palavra = abertura_categorica(sugestao)
     if palavra:
@@ -235,4 +280,7 @@ def sugerir(
         consulta=consulta,
         regenerada=regenerada,
         abertura_categorica=abertura_categorica(sugestao) is not None,
+        extracao=extracao,
+        decisoes=decisoes,
+        fatos=fatos,
     )

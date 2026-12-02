@@ -27,6 +27,9 @@ class Caso:
     doc_esperado: str | None  # None = nenhuma política cobre a pergunta
     secoes_esperadas: list[str]  # seções do doc_esperado que têm a resposta
     fatos: list[str]
+    # Data de referência do caso (AAAA-MM-DD), para as regras de prazo. Sem ela, vale a
+    # data fixa do eval: com date.today(), "há 89 dias" mudaria de resultado amanhã.
+    hoje: str | None = None
 
 
 @dataclass(frozen=True)

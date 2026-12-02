@@ -1,5 +1,6 @@
 from copiloto.juiz import (
     JUIZ_SYSTEM,
+    NOTA_FATOS_JUIZ,
     Problema,
     Veredito,
     build_juiz_prompt,
@@ -95,3 +96,15 @@ def test_a_real_problem_that_mentions_support_is_kept() -> None:
 
 def test_judge_prompt_treats_unlisted_offers_as_unsupported() -> None:
     assert "se quiser, posso" in JUIZ_SYSTEM
+
+
+def test_decided_facts_count_as_support_only_when_present() -> None:
+    fatos = "<fatos_decididos>\n- POL-CART-001 > Prazo: fora_do_prazo.\n</fatos_decididos>"
+
+    com = build_juiz_prompt("faz 4 meses?", TRECHOS, SUGESTAO, fatos)
+    sem = build_juiz_prompt("faz 4 meses?", TRECHOS, SUGESTAO)
+
+    assert f"{NOTA_FATOS_JUIZ}\n{fatos}" in com
+    assert com.index("</trechos>") < com.index("<fatos_decididos>") < com.index("<mensagem")
+    assert NOTA_FATOS_JUIZ not in sem
+    assert "<fatos_decididos>" not in sem
