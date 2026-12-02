@@ -25,8 +25,8 @@ from pathlib import Path
 
 from copiloto.config import get_settings
 from copiloto.embeddings import get_fastembed_provider
-from copiloto.evals import ResultadoCaso, avaliar_caso, limiares_nao_atingidos, load_golden
-from copiloto.juiz import Julgamento, build_juiz, descrever_problemas, julgar
+from copiloto.evals import ResultadoCaso, avaliar_caso, carregar_golden, limiares_nao_atingidos
+from copiloto.juiz import Julgamento, criar_juiz, descrever_problemas, julgar
 from copiloto.llm import ChatProvider, LLMOutputError, build_chat
 from copiloto.rag import PgRetriever, sugerir
 from copiloto.sistemas import SistemasMock
@@ -73,9 +73,9 @@ def main() -> None:
         help="extrai os dados do caso e decide prazos e valores em código",
     )
     parser.add_argument(
-        "--ferramentas",
+        "--tools",
         action=argparse.BooleanOptionalAction,
-        default=settings.rag_ferramentas,
+        default=settings.rag_tools,
         help="com --regras, a extração consulta os sistemas mock via tool calling",
     )
     parser.add_argument("--juiz", action="store_true", help="julga a fidelidade com um LLM")
@@ -86,18 +86,18 @@ def main() -> None:
     args = parser.parse_args()
 
     chat = build_chat(settings)
-    juiz: ChatProvider | None = build_juiz(settings, args.juiz_modelo) if args.juiz else None
+    juiz: ChatProvider | None = criar_juiz(settings, args.juiz_modelo) if args.juiz else None
     retriever = PgRetriever(
         embedder=get_fastembed_provider(settings.embed_model),
         database_url=settings.database_url,
         embed_model=settings.embed_model,
         busca=args.busca,
-        peso_texto=args.peso_texto,
+        text_weight=args.peso_texto,
         documentos=args.documentos,
     )
 
-    ferramentas = SistemasMock.carregar().ferramentas() if args.ferramentas else []
-    casos = load_golden(EVAL_DIR / "golden.jsonl")
+    tools = SistemasMock.carregar().tools() if args.tools else []
+    casos = carregar_golden(EVAL_DIR / "golden.jsonl")
     resultados: list[ResultadoCaso] = []
     julgamentos: list[Julgamento] = []
     registros: list[dict[str, object]] = []
@@ -105,7 +105,7 @@ def main() -> None:
     print(" reescrita" if args.reescrever else "", end="")
     print(f" documentos={args.documentos}" if args.documentos else "", end="")
     print(" regras" if args.regras else "", end="")
-    print(" ferramentas" if args.regras and args.ferramentas else "", end="")
+    print(" tools" if args.regras and args.tools else "", end="")
     print(f" juiz={args.juiz_modelo}" if juiz else "")
     print(f"{'caso':<28} recup citou fatos" + (" fiel" if juiz else ""))
     for caso in casos:
@@ -119,7 +119,7 @@ def main() -> None:
                 args.reescrever,
                 regras=args.regras,
                 hoje=hoje,
-                ferramentas=ferramentas,
+                tools=tools,
                 limiar_fora_do_escopo=settings.rag_limiar_fora_do_escopo if args.regras else None,
             )
             julgamento = (
@@ -149,13 +149,13 @@ def main() -> None:
             "fatos": gerada.fatos,
             "fora_do_escopo": gerada.fora_do_escopo,
             "pii": gerada.pii,
-            "chamadas": [
+            "tool_calls": [
                 {
-                    "nome": c.nome,
-                    "entrada": c.entrada.model_dump(),
-                    "resultado": c.resultado.model_dump(mode="json"),
+                    "name": c.name,
+                    "input": c.input.model_dump(),
+                    "result": c.result.model_dump(mode="json"),
                 }
-                for c in gerada.chamadas
+                for c in gerada.tool_calls
             ],
         }
         linha = (
@@ -183,8 +183,8 @@ def main() -> None:
             print(f"    resposta: {gerada.sugestao.resposta_cliente}")
             print(f"    confirmar: {gerada.sugestao.confirmar_antes}")
             print(f"    trechos: {trechos}")
-            for c in gerada.chamadas:
-                print(f"    tool: {c.nome}({c.entrada.model_dump()})")
+            for c in gerada.tool_calls:
+                print(f"    tool: {c.name}({c.input.model_dump()})")
             for d in gerada.decisoes:
                 print(f"    regra: {d.politica} > {d.regra}: {d.resultado}")
             if r.secoes_faltando:
@@ -220,7 +220,7 @@ def main() -> None:
     sufixo += "-reesc" if args.reescrever else ""
     sufixo += f"-docs{args.documentos}" if args.documentos else ""
     sufixo += "-regras" if args.regras else ""
-    sufixo += "-tools" if args.regras and args.ferramentas else ""
+    sufixo += "-tools" if args.regras and args.tools else ""
     sufixo += "-juiz" if juiz else ""
     runs = EVAL_DIR / "runs"
     runs.mkdir(exist_ok=True)

@@ -6,8 +6,8 @@ import pytest
 from copiloto.extracao import (
     ExtracaoCaso,
     QuandoFoi,
-    build_extracao_prompt,
     extrair,
+    montar_prompt_extracao,
     para_fatos,
     resolver_data,
     subtrair_meses,
@@ -67,7 +67,7 @@ def test_extrair_sends_today_in_the_user_prompt_and_returns_facts() -> None:
     extraida = extrair(chat, "fizeram uma compra ontem que não fui eu", HOJE)
 
     assert chat.calls == [
-        (EXTRACAO_SYSTEM, build_extracao_prompt("fizeram uma compra ontem que não fui eu", HOJE))
+        (EXTRACAO_SYSTEM, montar_prompt_extracao("fizeram uma compra ontem que não fui eu", HOJE))
     ]
     assert "<hoje>2026-12-01</hoje>" in chat.calls[0][1]
     assert extraida.extracao == saida

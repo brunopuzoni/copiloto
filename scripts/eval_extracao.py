@@ -14,7 +14,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from copiloto.config import get_settings
-from copiloto.evals import comparar_extracao, load_casos_extracao
+from copiloto.evals import carregar_casos_extracao, comparar_extracao
 from copiloto.extracao import extrair
 from copiloto.llm import LLMOutputError, build_chat
 
@@ -24,7 +24,7 @@ HOJE_PADRAO = date(2026, 12, 1)
 
 def main() -> None:
     chat = build_chat(get_settings())
-    casos = load_casos_extracao(EVAL_DIR / "extracao.jsonl")
+    casos = carregar_casos_extracao(EVAL_DIR / "extracao.jsonl")
     certos: Counter[str] = Counter()
     total: Counter[str] = Counter()
     casos_ok, custo = 0, 0.0

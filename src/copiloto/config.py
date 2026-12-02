@@ -54,7 +54,7 @@ class Settings(BaseSettings):
     rag_regras: bool = True  # medido com o golden set (ADR 0007)
     # Com as regras: a extração pode consultar os sistemas mock (protocolo, final do
     # cartão) via tool calling (ADR 0008).
-    rag_ferramentas: bool = True
+    rag_tools: bool = True
     # Pergunta fora do escopo (a extração diz que não é cartão e nenhum trecho passa
     # deste cosseno) recebe a resposta padrão, sem o modelo principal (ADR 0009).
     # None (RAG_LIMIAR_FORA_DO_ESCOPO=null) desliga. 0.65: acima do trecho mais parecido

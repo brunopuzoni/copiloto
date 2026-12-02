@@ -131,7 +131,7 @@ NOTA_FATOS_JUIZ = (
 )
 
 
-def build_juiz_prompt(
+def montar_prompt_juiz(
     mensagem_cliente: str,
     trechos: Sequence[SearchResult],
     sugestao: SugestaoModelo,
@@ -157,22 +157,22 @@ def julgar(
 ) -> Julgamento:
     result = chat.complete_structured(
         system=JUIZ_SYSTEM,
-        user=build_juiz_prompt(mensagem_cliente, trechos, sugestao, fatos),
+        user=montar_prompt_juiz(mensagem_cliente, trechos, sugestao, fatos),
         output=Veredito,
     )
     return Julgamento(veredito=result.output, uso=result.usage)
 
 
-def build_juiz(settings: Settings, model: str | None = None) -> ChatProvider:
+def criar_juiz(settings: Settings, model: str | None = None) -> ChatProvider:
     """Um ChatProvider com o modelo, o effort e o max_tokens do juiz."""
     api_key = settings.anthropic_api_key.get_secret_value()
     if not api_key:
         raise RuntimeError("ANTHROPIC_API_KEY não definida no .env")
-    juiz_settings = settings.model_copy(
+    config_juiz = settings.model_copy(
         update={
             "llm_model": model or settings.juiz_model,
             "llm_effort": settings.juiz_effort,
             "llm_max_tokens": settings.juiz_max_tokens,
         }
     )
-    return AnthropicChat(get_anthropic_client(api_key), juiz_settings)
+    return AnthropicChat(get_anthropic_client(api_key), config_juiz)

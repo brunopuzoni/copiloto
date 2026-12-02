@@ -138,7 +138,7 @@ def test_hybrid_search_with_zero_text_weight_matches_vector_search(
     pergunta = "quanto tempo demora o estorno de uma compra cancelada?"
     vetor = provider.embed_query(pergunta)
 
-    hibrida = search_hybrid(conn, pergunta, vetor, MODEL, k=5, peso_texto=0)
+    hibrida = search_hybrid(conn, pergunta, vetor, MODEL, k=5, text_weight=0)
     vetorial = search(conn, vetor, MODEL, k=5)
 
     assert [(r.doc_id, r.section) for r in hibrida] == [(r.doc_id, r.section) for r in vetorial]

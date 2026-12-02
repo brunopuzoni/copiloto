@@ -50,7 +50,7 @@ class ResultadoCaso:
         return self.recuperou and self.citou and not self.fatos_faltando
 
 
-def load_golden(path: Path) -> list[Caso]:
+def carregar_golden(path: Path) -> list[Caso]:
     casos = []
     for linha in path.read_text(encoding="utf-8").splitlines():
         if linha.strip():
@@ -106,7 +106,7 @@ class CasoExtracao:
     hoje: str | None = None
 
 
-def load_casos_extracao(path: Path) -> list[CasoExtracao]:
+def carregar_casos_extracao(path: Path) -> list[CasoExtracao]:
     return [
         CasoExtracao(**json.loads(linha))
         for linha in path.read_text(encoding="utf-8").splitlines()

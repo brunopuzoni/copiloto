@@ -10,9 +10,9 @@ from copiloto.config import Settings, get_settings
 from copiloto.embeddings import get_fastembed_provider
 from copiloto.llm import (
     ChatProvider,
-    Ferramenta,
-    LLMIndisponivelError,
     LLMOutputError,
+    LLMUnavailableError,
+    Tool,
     build_chat,
 )
 from copiloto.rag import PgRetriever, Retriever, sugerir
@@ -38,7 +38,7 @@ def get_retriever(settings: Annotated[Settings, Depends(get_settings)]) -> Retri
         database_url=settings.database_url,
         embed_model=settings.embed_model,
         busca=settings.rag_busca,
-        peso_texto=settings.rag_peso_texto,
+        text_weight=settings.rag_peso_texto,
         documentos=settings.rag_documentos,
     )
 
@@ -48,18 +48,18 @@ def _sistemas() -> SistemasMock:
     return SistemasMock.carregar()
 
 
-def get_ferramentas(settings: Annotated[Settings, Depends(get_settings)]) -> list[Ferramenta]:
+def get_tools(settings: Annotated[Settings, Depends(get_settings)]) -> list[Tool]:
     # Os sistemas mock são lidos do disco uma vez por processo (lru_cache).
-    return _sistemas().ferramentas() if settings.rag_ferramentas else []
+    return _sistemas().tools() if settings.rag_tools else []
 
 
-def get_hoje() -> date:
+def get_today() -> date:
     # Uma dependência só para a data: os testes trocam por uma data fixa, e as regras
     # de prazo ficam determinísticas.
     return date.today()
 
 
-class SugestaoRequest(BaseModel):
+class PedidoSugestao(BaseModel):
     # max_length limita o tamanho do prompt e, por tabela, o custo de cada chamada.
     mensagem_cliente: str = Field(min_length=1, max_length=4000)
 
@@ -79,7 +79,7 @@ class Fonte(BaseModel):
     citada: bool  # o modelo usou [numero] na sugestão?
 
 
-class SugestaoResponse(BaseModel):
+class RespostaSugestao(BaseModel):
     resposta_cliente: str
     confirmar_antes: list[str]
     fontes: list[Fonte]
@@ -89,13 +89,13 @@ class SugestaoResponse(BaseModel):
 
 @app.post("/sugestao")
 def sugestao(
-    body: SugestaoRequest,
+    body: PedidoSugestao,
     chat: Annotated[ChatProvider, Depends(get_chat)],
     retriever: Annotated[Retriever, Depends(get_retriever)],
     settings: Annotated[Settings, Depends(get_settings)],
-    hoje: Annotated[date, Depends(get_hoje)],
-    ferramentas: Annotated[list[Ferramenta], Depends(get_ferramentas)],
-) -> SugestaoResponse:
+    hoje: Annotated[date, Depends(get_today)],
+    tools: Annotated[list[Tool], Depends(get_tools)],
+) -> RespostaSugestao:
     try:
         gerada = sugerir(
             body.mensagem_cliente,
@@ -105,14 +105,14 @@ def sugestao(
             settings.rag_reescrever,
             regras=settings.rag_regras,
             hoje=hoje,
-            ferramentas=ferramentas,
+            tools=tools,
             limiar_fora_do_escopo=settings.rag_limiar_fora_do_escopo,
         )
-    except LLMIndisponivelError as exc:
+    except LLMUnavailableError as exc:
         # 503: o serviço de que dependemos está fora agora. Retry-After só quando
         # esperar resolve; chave expirada ou sem crédito precisa de alguém na conta.
-        logger.error("LLM indisponível: %s (retentável=%s)", exc, exc.retentavel)
-        headers = {"Retry-After": "30"} if exc.retentavel else None
+        logger.error("LLM indisponível: %s (retryable=%s)", exc, exc.retryable)
+        headers = {"Retry-After": "30"} if exc.retryable else None
         raise HTTPException(
             status_code=503, detail="o serviço de IA está indisponível", headers=headers
         ) from exc
@@ -121,7 +121,7 @@ def sugestao(
         raise HTTPException(
             status_code=502, detail="o modelo não devolveu uma sugestão válida"
         ) from exc
-    return SugestaoResponse(
+    return RespostaSugestao(
         resposta_cliente=gerada.sugestao.resposta_cliente,
         confirmar_antes=gerada.sugestao.confirmar_antes,
         fontes=[

@@ -72,6 +72,15 @@ Os mesmos limiares funcionam local:
 uv run python scripts/eval_sugestao.py --juiz --min-passou 38 --min-fiel 36
 ```
 
+## Convenção de nomes
+
+- **Domínio em português**: o que um atendente ou um analista de política reconheceria. Por exemplo `regras`, `Decisao`, `Fatos`, `ExtracaoCaso`, `contestacao`, `cartao`, `sugestao`, `juiz`, `golden`, `montar_prompt_juiz`, `PedidoSugestao`.
+- **Infraestrutura e conceitos de LLM em inglês**, quando o nome em inglês é o estabelecido: `Tool`, `ToolCall`, `run_tool`, `ChatProvider`, `complete_structured`, `EmbeddingProvider`, `Retriever`, `max_similarity`, `Settings`, `get_today`, e `store`/`search`/`chunk` na camada de banco.
+- **Uma língua por identificador.** Prefixo e sufixo seguem a língua da palavra principal: `montar_prompt_juiz` e não `build_juiz_prompt`; `PedidoSugestao` e não `SugestaoRequest`.
+- **Empréstimos que o português técnico usa sem traduzir valem nos dois lados**: prompt, system, token, cache, eval, golden, run, mock, PII. Por isso `EXTRACAO_SYSTEM` e `eval_sugestao.py` estão certos.
+- **Variáveis de ambiente e campos do `Settings`**: `<COMPONENTE>_<nome>`. O componente (`LLM_`, `RAG_`, `JUIZ_`) funciona como namespace, e o nome segue a regra acima (`RAG_REGRAS`, `RAG_TOOLS`). Um parâmetro da API mantém o nome da API (`JUIZ_MAX_TOKENS`, `LLM_EFFORT`).
+- Comentários, docstrings, logs e mensagens de erro ficam em português.
+
 ## Andamento e decisões
 
 - Roadmap e progresso: [`TODO.md`](TODO.md)

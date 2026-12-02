@@ -10,10 +10,10 @@ from copiloto.rag import (
     FakeRetriever,
     SugestaoModelo,
     abertura_categorica,
-    build_user_prompt,
     cited_numbers,
     documentos_mais_relevantes,
     format_context,
+    montar_prompt_sugestao,
     sugerir,
 )
 from copiloto.store import SearchResult
@@ -34,7 +34,7 @@ def test_format_context_says_when_nothing_was_found() -> None:
 
 
 def test_user_prompt_puts_passages_before_the_message() -> None:
-    prompt = build_user_prompt("Perdi o cartão", [A])
+    prompt = montar_prompt_sugestao("Perdi o cartão", [A])
 
     assert prompt.index("<trechos>") < prompt.index("<mensagem_cliente>")
     assert prompt.endswith("<mensagem_cliente>\nPerdi o cartão\n</mensagem_cliente>")
@@ -122,7 +122,7 @@ def test_sugerir_keeps_the_first_suggestion_if_the_retry_fails() -> None:
 
 
 def test_rewrite_goes_to_the_search_but_the_prompt_keeps_the_original_message() -> None:
-    class Gravador:
+    class RecordingRetriever:
         def __init__(self) -> None:
             self.consultas: list[str] = []
 
@@ -130,11 +130,11 @@ def test_rewrite_goes_to_the_search_but_the_prompt_keeps_the_original_message() 
             self.consultas.append(query)
             return [A]
 
-        def similaridade_maxima(self, query: str) -> float:
+        def max_similarity(self, query: str) -> float:
             return 0.0
 
     chat = FakeChat(text="produto não entregue prazo para abrir disputa", structured=SEM_SIM)
-    retriever = Gravador()
+    retriever = RecordingRetriever()
 
     gerada = sugerir("o celular nunca chegou", chat, retriever, reescrever=True)
 
@@ -213,7 +213,7 @@ def test_without_rules_the_prompt_is_the_same_as_before() -> None:
 
     gerada = sugerir("?", chat, FakeRetriever([A]), hoje=HOJE)
 
-    assert chat.calls == [(SUGESTAO_SYSTEM, build_user_prompt("?", [A]))]
+    assert chat.calls == [(SUGESTAO_SYSTEM, montar_prompt_sugestao("?", [A]))]
     assert gerada.fatos == ""
     assert gerada.decisoes == []
 
@@ -223,7 +223,7 @@ def test_no_rule_applies_no_block() -> None:
 
     gerada = sugerir("?", chat, FakeRetriever([A]), regras=True, hoje=HOJE)
 
-    assert chat.calls[1][1] == build_user_prompt("?", [A])
+    assert chat.calls[1][1] == montar_prompt_sugestao("?", [A])
     assert gerada.fatos == ""
 
 
@@ -235,7 +235,7 @@ def test_a_failed_extraction_falls_back_to_the_plain_prompt() -> None:
 
     assert gerada.sugestao == SEM_SIM
     assert gerada.extracao is None
-    assert chat.calls[-1] == (SUGESTAO_SYSTEM, build_user_prompt("?", [A]))
+    assert chat.calls[-1] == (SUGESTAO_SYSTEM, montar_prompt_sugestao("?", [A]))
 
 
 CARTAO_VIRTUAL = ExtracaoCaso(tipo_caso="perda_roubo_clonagem", assuntos=["cartao_provisorio"])

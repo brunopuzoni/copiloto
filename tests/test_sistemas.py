@@ -36,8 +36,8 @@ def test_card_lookup() -> None:
 
 
 def extrair_com(tools: list[tuple[str, dict[str, object]]], extracao: ExtracaoCaso) -> Fatos:
-    chat = FakeChat(structured=extracao, tools_pedidas=tools)
-    return extrair(chat, "?", HOJE, SISTEMAS.ferramentas()).fatos
+    chat = FakeChat(structured=extracao, requested_tools=tools)
+    return extrair(chat, "?", HOJE, SISTEMAS.tools()).fatos
 
 
 def test_system_data_goes_to_the_facts_and_the_rules_decide() -> None:
@@ -118,9 +118,9 @@ def test_card_not_found_and_active_card() -> None:
 
 def test_invalid_tool_input_is_an_error_for_the_model_not_a_fact() -> None:
     chat = FakeChat(
-        structured=ExtracaoCaso(), tools_pedidas=[("consultar_cartao", {"final": "48"})]
+        structured=ExtracaoCaso(), requested_tools=[("consultar_cartao", {"final": "48"})]
     )
-    extraida = extrair(chat, "?", HOJE, SISTEMAS.ferramentas())
-    assert extraida.chamadas == []
+    extraida = extrair(chat, "?", HOJE, SISTEMAS.tools())
+    assert extraida.tool_calls == []
     assert chat.tool_results[0][1] is True
-    assert aplicar_consultas(Fatos(), extraida.chamadas) == Fatos()
+    assert aplicar_consultas(Fatos(), extraida.tool_calls) == Fatos()

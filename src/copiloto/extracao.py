@@ -16,7 +16,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from copiloto.llm import ChamadaFerramenta, ChatProvider, ChatResult, Ferramenta
+from copiloto.llm import ChatProvider, ChatResult, Tool, ToolCall
 from copiloto.prompts import EXTRACAO_SYSTEM
 from copiloto.regras import Assunto, Fatos, MotivoBloqueio, TipoCaso
 from copiloto.sistemas import aplicar_consultas
@@ -105,7 +105,7 @@ def para_fatos(e: ExtracaoCaso, hoje: date) -> Fatos:
     )
 
 
-def build_extracao_prompt(mensagem_cliente: str, hoje: date) -> str:
+def montar_prompt_extracao(mensagem_cliente: str, hoje: date) -> str:
     # A data vai no conteúdo do usuário, não no system: o system fica igual em toda
     # chamada e pode ir para o cache.
     return (
@@ -119,28 +119,28 @@ class Extraida:
     extracao: ExtracaoCaso  # o que o modelo devolveu, para log e eval
     fatos: Fatos  # já convertido, com as datas resolvidas e o que os sistemas disseram
     uso: ChatResult
-    chamadas: list[ChamadaFerramenta] = field(default_factory=list)  # tools executadas
+    tool_calls: list[ToolCall] = field(default_factory=list)  # tools executadas
 
 
 def extrair(
     chat: ChatProvider,
     mensagem_cliente: str,
     hoje: date,
-    ferramentas: Sequence[Ferramenta] = (),
+    tools: Sequence[Tool] = (),
 ) -> Extraida:
-    """Com `ferramentas`, a extração vira um loop de tool use: se a mensagem traz um
+    """Com `tools`, a extração vira um loop de tool use: se a mensagem traz um
     protocolo ou o final do cartão, o modelo consulta o sistema antes de responder. O
     resultado estruturado de cada consulta vai direto para os Fatos (aplicar_consultas),
     sem passar pela reescrita do modelo.
     """
-    user = build_extracao_prompt(mensagem_cliente, hoje)
-    if ferramentas:
+    user = montar_prompt_extracao(mensagem_cliente, hoje)
+    if tools:
         result = chat.complete_structured_with_tools(
-            system=EXTRACAO_SYSTEM, user=user, output=ExtracaoCaso, ferramentas=ferramentas
+            system=EXTRACAO_SYSTEM, user=user, output=ExtracaoCaso, tools=tools
         )
     else:
         result = chat.complete_structured(system=EXTRACAO_SYSTEM, user=user, output=ExtracaoCaso)
-    fatos = aplicar_consultas(para_fatos(result.output, hoje), result.chamadas)
-    if ferramentas:
+    fatos = aplicar_consultas(para_fatos(result.output, hoje), result.tool_calls)
+    if tools:
         fatos = replace(fatos, consultou_sistemas=True)
-    return Extraida(result.output, fatos, result.usage, result.chamadas)
+    return Extraida(result.output, fatos, result.usage, result.tool_calls)

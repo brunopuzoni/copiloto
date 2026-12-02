@@ -19,7 +19,7 @@ from pathlib import Path
 
 from copiloto.config import get_settings
 from copiloto.embeddings import get_fastembed_provider
-from copiloto.evals import load_golden, secoes_faltando
+from copiloto.evals import carregar_golden, secoes_faltando
 from copiloto.llm import build_chat
 from copiloto.rag import consulta_de_busca, documentos_mais_relevantes, reescrever_pergunta
 from copiloto.store import SearchResult, connect, get_documents, search, search_hybrid
@@ -45,7 +45,7 @@ def main() -> None:
 
     provider = get_fastembed_provider(settings.embed_model)
     chat = build_chat(settings) if args.reescrever else None
-    casos = [c for c in load_golden(GOLDEN) if c.doc_esperado is not None]
+    casos = [c for c in carregar_golden(GOLDEN) if c.doc_esperado is not None]
     nomes = ["vetorial"] + [f"hib {p:g}" for p in pesos]
     if chat:
         nomes += ["R vetorial"] + [f"R hib {p:g}" for p in pesos]
@@ -66,7 +66,7 @@ def main() -> None:
             }
             for p in pesos:
                 buscas[f"hib {p:g}"] = search_hybrid(
-                    conn, caso.pergunta, vetor, settings.embed_model, args.k, peso_texto=p
+                    conn, caso.pergunta, vetor, settings.embed_model, args.k, text_weight=p
                 )
             if chat:
                 r = reescrever_pergunta(chat, caso.pergunta)
@@ -77,7 +77,7 @@ def main() -> None:
                 buscas["R vetorial"] = search(conn, vetor_r, settings.embed_model, args.k)
                 for p in pesos:
                     buscas[f"R hib {p:g}"] = search_hybrid(
-                        conn, consulta, vetor_r, settings.embed_model, args.k, peso_texto=p
+                        conn, consulta, vetor_r, settings.embed_model, args.k, text_weight=p
                     )
             if args.documentos:
                 for nome in list(buscas):

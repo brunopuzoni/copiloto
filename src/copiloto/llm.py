@@ -50,7 +50,7 @@ class ChatResult:
     cost_usd: float
 
 
-def somar_uso(a: ChatResult, b: ChatResult) -> ChatResult:
+def sum_usage(a: ChatResult, b: ChatResult) -> ChatResult:
     """Uso de duas chamadas somado (quando uma sugestão precisa ser gerada de novo)."""
     return ChatResult(
         text=b.text,
@@ -64,44 +64,42 @@ def somar_uso(a: ChatResult, b: ChatResult) -> ChatResult:
 
 
 @dataclass(frozen=True)
-class Ferramenta:
+class Tool:
     """Uma tool que o modelo pode chamar: o schema de entrada é um modelo pydantic, e
-    `executar` recebe a entrada já validada e devolve um resultado também pydantic.
+    `run` recebe a entrada já validada e devolve um resultado também pydantic.
 
     O resultado vai ao modelo como JSON e volta ao código, intacto, em
-    `StructuredResult.chamadas`: quem decide em cima dele são as regras, não o modelo.
+    `StructuredResult.tool_calls`: quem decide em cima dele são as regras, não o modelo.
     """
 
-    nome: str
-    descricao: str
-    entrada: type[BaseModel]
-    executar: Callable[[Any], BaseModel]
+    name: str
+    description: str
+    input_model: type[BaseModel]
+    run: Callable[[Any], BaseModel]
 
 
 @dataclass(frozen=True)
-class ChamadaFerramenta:
-    nome: str
-    entrada: BaseModel
-    resultado: BaseModel
+class ToolCall:
+    name: str
+    input: BaseModel
+    result: BaseModel
 
 
-def executar_ferramenta(
-    ferramentas: Sequence[Ferramenta], nome: str, dados: object
-) -> tuple[ChamadaFerramenta | None, str, bool]:
+def run_tool(tools: Sequence[Tool], name: str, data: object) -> tuple[ToolCall | None, str, bool]:
     """Roda a tool pedida pelo modelo: (chamada, conteúdo para o modelo, é erro?).
 
     Tool desconhecida ou entrada inválida não derruba a requisição: o erro volta ao
     modelo como tool_result com is_error, e ele pode corrigir a chamada.
     """
-    ferramenta = next((f for f in ferramentas if f.nome == nome), None)
-    if ferramenta is None:
-        return None, f"ferramenta desconhecida: {nome}", True
+    tool = next((t for t in tools if t.name == name), None)
+    if tool is None:
+        return None, f"tool desconhecida: {name}", True
     try:
-        entrada = ferramenta.entrada.model_validate(dados)
+        tool_input = tool.input_model.model_validate(data)
     except ValidationError as exc:
         return None, f"entrada inválida: {exc.errors()[0]['msg']}", True
-    resultado = ferramenta.executar(entrada)
-    return ChamadaFerramenta(nome, entrada, resultado), resultado.model_dump_json(), False
+    result = tool.run(tool_input)
+    return ToolCall(name, tool_input, result), result.model_dump_json(), False
 
 
 @dataclass(frozen=True)
@@ -110,46 +108,46 @@ class StructuredResult[M: BaseModel]:
 
     output: M
     usage: ChatResult
-    chamadas: list[ChamadaFerramenta] = field(default_factory=list)  # tools executadas
+    tool_calls: list[ToolCall] = field(default_factory=list)  # tools executadas
 
 
 class LLMOutputError(RuntimeError):
     """O modelo não devolveu uma saída que valide contra o schema (recusa, corte etc.)."""
 
 
-class LLMIndisponivelError(RuntimeError):
+class LLMUnavailableError(RuntimeError):
     """A API não atendeu: limite de uso, sobrecarga, rede, ou chave/créditos com problema.
 
-    `retentavel` diz se vale tentar de novo mais tarde (429, 5xx, rede) ou se precisa
+    `retryable` diz se vale tentar de novo mais tarde (429, 5xx, rede) ou se precisa
     de alguém mexer na conta (chave inválida ou expirada, sem crédito). O SDK já tentou
     de novo 2 vezes, com espera, antes de chegar aqui.
     """
 
-    def __init__(self, motivo: str, *, retentavel: bool) -> None:
-        super().__init__(motivo)
-        self.retentavel = retentavel
+    def __init__(self, reason: str, *, retryable: bool) -> None:
+        super().__init__(reason)
+        self.retryable = retryable
 
 
-def _traduzir_erro(exc: anthropic.APIError) -> LLMIndisponivelError | None:
-    """Erro do SDK -> LLMIndisponivelError, ou None se for erro nosso (400, 404...).
+def _translate_error(exc: anthropic.APIError) -> LLMUnavailableError | None:
+    """Erro do SDK -> LLMUnavailableError, ou None se for erro nosso (400, 404...).
 
     A ordem importa: as classes mais específicas primeiro. OverloadedError (529) é
     subclasse de InternalServerError, e APITimeoutError de APIConnectionError.
     """
     if isinstance(exc, anthropic.RateLimitError):
-        return LLMIndisponivelError("limite de uso da API (429)", retentavel=True)
+        return LLMUnavailableError("limite de uso da API (429)", retryable=True)
     if isinstance(exc, anthropic.InternalServerError):
-        return LLMIndisponivelError(
-            f"API sobrecarregada ou com erro ({exc.status_code})", retentavel=True
+        return LLMUnavailableError(
+            f"API sobrecarregada ou com erro ({exc.status_code})", retryable=True
         )
     if isinstance(exc, anthropic.APIConnectionError):
-        return LLMIndisponivelError("sem conexão com a API ou timeout", retentavel=True)
+        return LLMUnavailableError("sem conexão com a API ou timeout", retryable=True)
     if isinstance(exc, anthropic.AuthenticationError | anthropic.PermissionDeniedError):
-        return LLMIndisponivelError(
-            "chave da API inválida, expirada ou sem permissão", retentavel=False
+        return LLMUnavailableError(
+            "chave da API inválida, expirada ou sem permissão", retryable=False
         )
     if isinstance(exc, anthropic.APIStatusError) and exc.type == "billing_error":
-        return LLMIndisponivelError("conta sem crédito na API", retentavel=False)
+        return LLMUnavailableError("conta sem crédito na API", retryable=False)
     return None
 
 
@@ -165,31 +163,31 @@ class ChatProvider(Protocol):
         system: str,
         user: str,
         output: type[M],
-        ferramentas: Sequence[Ferramenta],
-        max_iteracoes: int = 4,
+        tools: Sequence[Tool],
+        max_iterations: int = 4,
     ) -> StructuredResult[M]: ...
 
 
-MAX_ITERACOES_TOOLS = 4
+MAX_TOOL_ITERATIONS = 4
 
 
-def _tool_param(f: Ferramenta) -> ToolParam:
+def _tool_param(t: Tool) -> ToolParam:
     return {
-        "name": f.nome,
-        "description": f.descricao,
-        "input_schema": f.entrada.model_json_schema(),
+        "name": t.name,
+        "description": t.description,
+        "input_schema": t.input_model.model_json_schema(),
     }
 
 
-def _bloco_para_historico(bloco: Any) -> dict[str, Any]:
+def _block_to_history(block: Any) -> dict[str, Any]:
     """Bloco da resposta -> parâmetro para mandar de volta no histórico.
 
     Os blocos de thinking têm que voltar intactos (com a assinatura) quando há tool use.
     `parsed_output` é um campo só do SDK: a API recusaria.
     """
-    dados: dict[str, Any] = bloco.model_dump(exclude_none=True)
-    dados.pop("parsed_output", None)
-    return dados
+    data: dict[str, Any] = block.model_dump(exclude_none=True)
+    data.pop("parsed_output", None)
+    return data
 
 
 def estimate_cost(
@@ -214,7 +212,7 @@ def estimate_cost(
     return total / 1_000_000
 
 
-def _system_em_cache(system: str) -> list[TextBlockParam]:
+def _cached_system(system: str) -> list[TextBlockParam]:
     """System prompt como bloco com cache_control: o prefixo até aqui (schema de saída e
     system) é igual em toda chamada, então vai para o cache por 5 minutos. A leitura do
     cache custa 10% do preço de entrada; a escrita, 125%.
@@ -238,11 +236,11 @@ class AnthropicChat:
                 model=self._model,
                 max_tokens=self._max_tokens,
                 output_config={"effort": self._effort},
-                system=_system_em_cache(system),
+                system=_cached_system(system),
                 messages=[{"role": "user", "content": user}],
             )
         except anthropic.APIError as exc:
-            raise _traduzir_erro(exc) or exc from exc
+            raise _translate_error(exc) or exc from exc
         return self._result(response)
 
     def complete_structured[M: BaseModel](
@@ -256,51 +254,51 @@ class AnthropicChat:
         system: str,
         user: str,
         output: type[M],
-        ferramentas: Sequence[Ferramenta],
-        max_iteracoes: int = MAX_ITERACOES_TOOLS,
+        tools: Sequence[Tool],
+        max_iterations: int = MAX_TOOL_ITERATIONS,
     ) -> StructuredResult[M]:
         """Loop de tool use: o modelo pede tools, o código executa e devolve os
         resultados, até o modelo responder com a saída estruturada.
 
-        `max_iteracoes` limita o número de chamadas à API: um modelo que fica pedindo
+        `max_iterations` limita o número de chamadas à API: um modelo que fica pedindo
         tools para sempre vira LLMOutputError, não uma conta sem fim.
         """
-        tools = [_tool_param(f) for f in ferramentas]
+        tool_params = [_tool_param(t) for t in tools]
         messages: list[Any] = [{"role": "user", "content": user}]
-        chamadas: list[ChamadaFerramenta] = []
-        uso: ChatResult | None = None
-        for _ in range(max_iteracoes):
-            response = self._parse(system, messages, output, tools)
-            uso_chamada = self._result(response)
-            uso = somar_uso(uso, uso_chamada) if uso else uso_chamada
+        tool_calls: list[ToolCall] = []
+        usage: ChatResult | None = None
+        for _ in range(max_iterations):
+            response = self._parse(system, messages, output, tool_params)
+            call_usage = self._result(response)
+            usage = sum_usage(usage, call_usage) if usage else call_usage
             if response.stop_reason != "tool_use":
-                r = self._structured(response, uso)
-                return StructuredResult(r.output, r.usage, chamadas)
+                r = self._structured(response, usage)
+                return StructuredResult(r.output, r.usage, tool_calls)
             messages.append(
                 {
                     "role": "assistant",
-                    "content": [_bloco_para_historico(b) for b in response.content],
+                    "content": [_block_to_history(b) for b in response.content],
                 }
             )
-            resultados = []
-            for bloco in response.content:
-                if isinstance(bloco, ToolUseBlock):
-                    chamada, conteudo, erro = executar_ferramenta(
-                        ferramentas, bloco.name, bloco.input
+            results = []
+            for block in response.content:
+                if isinstance(block, ToolUseBlock):
+                    call, content, is_error = run_tool(tools, block.name, block.input)
+                    logger.info(
+                        "tool %s(%s) is_error=%s", block.name, json.dumps(block.input), is_error
                     )
-                    logger.info("tool %s(%s) erro=%s", bloco.name, json.dumps(bloco.input), erro)
-                    if chamada:
-                        chamadas.append(chamada)
-                    resultados.append(
+                    if call:
+                        tool_calls.append(call)
+                    results.append(
                         {
                             "type": "tool_result",
-                            "tool_use_id": bloco.id,
-                            "content": conteudo,
-                            "is_error": erro,
+                            "tool_use_id": block.id,
+                            "content": content,
+                            "is_error": is_error,
                         }
                     )
-            messages.append({"role": "user", "content": resultados})
-        raise LLMOutputError(f"o modelo passou de {max_iteracoes} chamadas sem terminar")
+            messages.append({"role": "user", "content": results})
+        raise LLMOutputError(f"o modelo passou de {max_iterations} chamadas sem terminar")
 
     def _parse(
         self,
@@ -318,12 +316,12 @@ class AnthropicChat:
                 max_tokens=self._max_tokens,
                 output_config={"effort": self._effort},
                 output_format=output,
-                system=_system_em_cache(system),
+                system=_cached_system(system),
                 messages=messages,
                 **extra,
             )
         except anthropic.APIError as exc:
-            raise _traduzir_erro(exc) or exc from exc
+            raise _translate_error(exc) or exc from exc
         except ValidationError as exc:
             # Resposta cortada no meio do JSON (em geral max_tokens: o raciocínio do
             # modelo também conta no limite). O SDK tenta validar e o pydantic falha
@@ -390,7 +388,7 @@ class FakeChat:
         self,
         text: str = "resposta fake",
         structured: BaseModel | list[BaseModel] | None = None,
-        tools_pedidas: list[tuple[str, dict[str, Any]]] | None = None,
+        requested_tools: list[tuple[str, dict[str, Any]]] | None = None,
     ) -> None:
         self.text = text
         # Uma lista devolve uma saída por chamada, em ordem; a última se repete.
@@ -399,7 +397,7 @@ class FakeChat:
         self._structured_calls = 0
         # Tools que o "modelo" pede em complete_structured_with_tools, uma por rodada,
         # antes de devolver a saída. Os resultados ficam em tool_results.
-        self.tools_pedidas = tools_pedidas or []
+        self.requested_tools = requested_tools or []
         self.tool_results: list[tuple[str, bool]] = []
 
     def complete(self, system: str, user: str) -> ChatResult:
@@ -410,31 +408,31 @@ class FakeChat:
         self, system: str, user: str, output: type[M]
     ) -> StructuredResult[M]:
         self.calls.append((system, user))
-        saida = self.structured[min(self._structured_calls, len(self.structured) - 1)]
+        out = self.structured[min(self._structured_calls, len(self.structured) - 1)]
         self._structured_calls += 1
-        if not isinstance(saida, output):
+        if not isinstance(out, output):
             raise LLMOutputError(f"FakeChat sem saída do tipo {output.__name__}")
-        return StructuredResult(output=saida, usage=_empty_usage(""))
+        return StructuredResult(output=out, usage=_empty_usage(""))
 
     def complete_structured_with_tools[M: BaseModel](
         self,
         system: str,
         user: str,
         output: type[M],
-        ferramentas: Sequence[Ferramenta],
-        max_iteracoes: int = MAX_ITERACOES_TOOLS,
+        tools: Sequence[Tool],
+        max_iterations: int = MAX_TOOL_ITERATIONS,
     ) -> StructuredResult[M]:
         # Cada tool pedida gasta uma rodada; a resposta final, mais uma.
-        if len(self.tools_pedidas) >= max_iteracoes:
-            raise LLMOutputError(f"o modelo passou de {max_iteracoes} chamadas sem terminar")
-        chamadas = []
-        for nome, dados in self.tools_pedidas:
-            chamada, conteudo, erro = executar_ferramenta(ferramentas, nome, dados)
-            self.tool_results.append((conteudo, erro))
-            if chamada:
-                chamadas.append(chamada)
+        if len(self.requested_tools) >= max_iterations:
+            raise LLMOutputError(f"o modelo passou de {max_iterations} chamadas sem terminar")
+        tool_calls = []
+        for name, data in self.requested_tools:
+            call, content, is_error = run_tool(tools, name, data)
+            self.tool_results.append((content, is_error))
+            if call:
+                tool_calls.append(call)
         r = self.complete_structured(system, user, output)
-        return StructuredResult(r.output, r.usage, chamadas)
+        return StructuredResult(r.output, r.usage, tool_calls)
 
 
 def _empty_usage(text: str) -> ChatResult:

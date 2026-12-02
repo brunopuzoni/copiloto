@@ -17,12 +17,12 @@ from copiloto.contradicoes import contradicoes
 from copiloto.embeddings import EmbeddingProvider
 from copiloto.extracao import ExtracaoCaso, extrair
 from copiloto.llm import (
-    ChamadaFerramenta,
     ChatProvider,
     ChatResult,
-    Ferramenta,
     LLMOutputError,
-    somar_uso,
+    Tool,
+    ToolCall,
+    sum_usage,
 )
 from copiloto.pii import mascarar
 from copiloto.prompts import FATOS_INSTRUCAO, REESCRITA_SYSTEM, SUGESTAO_SYSTEM
@@ -57,7 +57,7 @@ class SugestaoModelo(BaseModel):
 class Retriever(Protocol):
     def retrieve(self, query: str, k: int = DEFAULT_K) -> list[SearchResult]: ...
 
-    def similaridade_maxima(self, query: str) -> float:
+    def max_similarity(self, query: str) -> float:
         """Similaridade de cosseno do trecho mais parecido (só embeddings, sem RRF)."""
         ...
 
@@ -85,7 +85,7 @@ class PgRetriever:
     database_url: str
     embed_model: str
     busca: Literal["vetorial", "hibrida"] = "vetorial"
-    peso_texto: float = 1.0
+    text_weight: float = 1.0
     # Parent document retrieval: os k trechos só escolhem as políticas, e o modelo
     # recebe as `documentos` políticas mais relevantes inteiras. 0 = só os trechos.
     documentos: int = 0
@@ -96,7 +96,7 @@ class PgRetriever:
         with connect(self.database_url) as conn:
             if self.busca == "hibrida":
                 trechos = search_hybrid(
-                    conn, query, vector, self.embed_model, k, peso_texto=self.peso_texto
+                    conn, query, vector, self.embed_model, k, text_weight=self.text_weight
                 )
             else:
                 trechos = search(conn, vector, self.embed_model, k)
@@ -105,7 +105,7 @@ class PgRetriever:
             ids, scores = documentos_mais_relevantes(trechos, self.documentos)
             return get_documents(conn, ids, self.embed_model, scores)
 
-    def similaridade_maxima(self, query: str) -> float:
+    def max_similarity(self, query: str) -> float:
         # A nota da híbrida é RRF (só posição), não serve de limiar: aqui vai o cosseno.
         with connect(self.database_url) as conn:
             melhores = search(conn, self.embedder.embed_query(query), self.embed_model, 1)
@@ -119,7 +119,7 @@ class FakeRetriever:
     def retrieve(self, query: str, k: int = DEFAULT_K) -> list[SearchResult]:
         return self.results[:k]
 
-    def similaridade_maxima(self, query: str) -> float:
+    def max_similarity(self, query: str) -> float:
         return max((r.score for r in self.results), default=0.0)
 
 
@@ -147,7 +147,7 @@ def formatar_fatos(decisoes: Sequence[Decisao], hoje: date) -> str:
     return f"<fatos_decididos>\n{instrucao}\n" + "\n".join(linhas) + "\n</fatos_decididos>"
 
 
-def build_user_prompt(
+def montar_prompt_sugestao(
     mensagem_cliente: str, results: Sequence[SearchResult], fatos: str = ""
 ) -> str:
     # Trechos primeiro e a mensagem por último: o modelo lê o material antes da tarefa.
@@ -245,7 +245,7 @@ class SugestaoGerada:
     extracao: ExtracaoCaso | None = None
     decisoes: list[Decisao] = field(default_factory=list)
     fatos: str = ""
-    chamadas: list[ChamadaFerramenta] = field(default_factory=list)  # tools na extração
+    tool_calls: list[ToolCall] = field(default_factory=list)  # tools na extração
     mensagem: str = ""  # a mensagem como foi ao modelo, com os dados pessoais mascarados
     pii: list[str] = field(default_factory=list)  # tipos de dado pessoal mascarados
     fora_do_escopo: bool = False  # respondida com a resposta padrão, sem o modelo principal
@@ -289,7 +289,7 @@ def sugerir(
     reescrever: bool = False,
     regras: bool = False,
     hoje: date | None = None,
-    ferramentas: Sequence[Ferramenta] = (),
+    tools: Sequence[Tool] = (),
     limiar_fora_do_escopo: float | None = None,
 ) -> SugestaoGerada:
     """O fluxo inteiro do RAG: busca, monta o prompt, chama o modelo e acha as citações.
@@ -318,11 +318,12 @@ def sugerir(
         uso_reescrita = reescrever_pergunta(chat, mensagem_cliente)
         consulta = consulta_de_busca(mensagem_cliente, uso_reescrita.text)
     hoje = hoje or date.today()
-    extracao, decisoes, uso_extracao, chamadas = None, [], None, []
+    extracao, decisoes, uso_extracao, tool_calls = None, [], None, []
     if regras:
         try:
-            extraida = extrair(chat, mensagem_cliente, hoje, ferramentas)
-            extracao, uso_extracao, chamadas = extraida.extracao, extraida.uso, extraida.chamadas
+            extraida = extrair(chat, mensagem_cliente, hoje, tools)
+            extracao, uso_extracao = extraida.extracao, extraida.uso
+            tool_calls = extraida.tool_calls
             decisoes = decidir(extraida.fatos, hoje)
         except LLMOutputError:
             logger.warning("Falha na extração; seguindo sem os fatos decididos")
@@ -334,8 +335,8 @@ def sugerir(
         and extracao is not None
         and extracao.tipo_caso == "fora_do_escopo"
         and not decisoes
-        and not chamadas
-        and retriever.similaridade_maxima(consulta) < limiar_fora_do_escopo
+        and not tool_calls
+        and retriever.max_similarity(consulta) < limiar_fora_do_escopo
     ):
         return SugestaoGerada(
             sugestao=RESPOSTA_FORA_DO_ESCOPO,
@@ -348,12 +349,12 @@ def sugerir(
             pii=mascarado.tipos,
             fora_do_escopo=True,
         )
-    user = build_user_prompt(mensagem_cliente, trechos, fatos)
+    user = montar_prompt_sugestao(mensagem_cliente, trechos, fatos)
     result = chat.complete_structured(system=SUGESTAO_SYSTEM, user=user, output=SugestaoModelo)
     sugestao, uso, regenerada = result.output, result.usage, False
     for anterior in (uso_extracao, uso_reescrita):
         if anterior:
-            uso = somar_uso(anterior, uso)
+            uso = sum_usage(anterior, uso)
 
     notas = notas_de_revisao(sugestao, decisoes)
     if notas:
@@ -363,7 +364,7 @@ def sugerir(
                 user=user + REVISAO.format(notas="\n".join(notas)),
                 output=SugestaoModelo,
             )
-            sugestao, uso, regenerada = result.output, somar_uso(uso, result.usage), True
+            sugestao, uso, regenerada = result.output, sum_usage(uso, result.usage), True
         except LLMOutputError:
             # A segunda tentativa falhou: fica a primeira, que vai sair com o aviso.
             logger.warning("Falha ao gerar de novo; mantendo a primeira sugestão")
@@ -383,7 +384,7 @@ def sugerir(
         extracao=extracao,
         decisoes=decisoes,
         fatos=fatos,
-        chamadas=chamadas,
+        tool_calls=tool_calls,
         mensagem=mensagem_cliente,
         pii=mascarado.tipos,
     )

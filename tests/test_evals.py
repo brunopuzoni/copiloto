@@ -7,9 +7,9 @@ from copiloto.chunking import chunk_by_section, load_documents
 from copiloto.evals import (
     Caso,
     avaliar_caso,
+    carregar_golden,
     comparar_extracao,
     limiares_nao_atingidos,
-    load_golden,
     secoes_faltando,
 )
 from copiloto.llm import ChatResult
@@ -32,7 +32,7 @@ def gerada(resposta: str, confirmar: list[str], citadas: set[int]) -> SugestaoGe
 
 
 def test_golden_set_is_consistent_with_the_documents() -> None:
-    casos = load_golden(ROOT / "data" / "eval" / "golden.jsonl")
+    casos = carregar_golden(ROOT / "data" / "eval" / "golden.jsonl")
     secoes = {
         (c.doc_id, c.section)
         for d in load_documents(ROOT / "data" / "docs")

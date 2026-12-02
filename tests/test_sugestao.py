@@ -7,10 +7,10 @@ from pydantic import BaseModel
 
 from copiloto.config import Settings, get_settings
 from copiloto.extracao import ExtracaoCaso, QuandoFoi
-from copiloto.llm import FakeChat, LLMIndisponivelError, StructuredResult
-from copiloto.main import app, get_chat, get_hoje, get_retriever
+from copiloto.llm import FakeChat, LLMUnavailableError, StructuredResult
+from copiloto.main import app, get_chat, get_retriever, get_today
 from copiloto.prompts import SUGESTAO_SYSTEM
-from copiloto.rag import FakeRetriever, SugestaoModelo, build_user_prompt
+from copiloto.rag import FakeRetriever, SugestaoModelo, montar_prompt_sugestao
 from copiloto.store import SearchResult
 
 TRECHOS = [
@@ -55,7 +55,7 @@ def test_sugestao_returns_structured_answer_sources_and_usage(fake_chat: FakeCha
     ]
     assert body["avisos"] == []
     assert body["uso"] == {"input_tokens": 0, "output_tokens": 0, "custo_usd": 0.0}
-    assert fake_chat.calls == [(SUGESTAO_SYSTEM, build_user_prompt("Perdi o cartão", TRECHOS))]
+    assert fake_chat.calls == [(SUGESTAO_SYSTEM, montar_prompt_sugestao("Perdi o cartão", TRECHOS))]
 
 
 def test_sugestao_returns_502_when_model_gives_no_valid_output() -> None:
@@ -69,22 +69,22 @@ def test_sugestao_returns_502_when_model_gives_no_valid_output() -> None:
     assert response.status_code == 502
 
 
-class ChatForaDoAr(FakeChat):
-    def __init__(self, retentavel: bool) -> None:
+class UnavailableChat(FakeChat):
+    def __init__(self, retryable: bool) -> None:
         super().__init__()
-        self.retentavel = retentavel
+        self.retryable = retryable
 
     def complete_structured[M: BaseModel](
         self, system: str, user: str, output: type[M]
     ) -> StructuredResult[M]:
-        raise LLMIndisponivelError("fora do ar", retentavel=self.retentavel)
+        raise LLMUnavailableError("fora do ar", retryable=self.retryable)
 
 
-@pytest.mark.parametrize(("retentavel", "retry_after"), [(True, "30"), (False, None)])
+@pytest.mark.parametrize(("retryable", "retry_after"), [(True, "30"), (False, None)])
 def test_sugestao_returns_503_when_the_llm_is_unavailable(
-    retentavel: bool, retry_after: str | None
+    retryable: bool, retry_after: str | None
 ) -> None:
-    app.dependency_overrides[get_chat] = lambda: ChatForaDoAr(retentavel)
+    app.dependency_overrides[get_chat] = lambda: UnavailableChat(retryable)
     app.dependency_overrides[get_retriever] = lambda: FakeRetriever(TRECHOS)
     try:
         response = TestClient(app).post("/sugestao", json={"mensagem_cliente": "Oi"})
@@ -112,7 +112,7 @@ def test_sugestao_with_rules_uses_the_injected_date() -> None:
     app.dependency_overrides[get_chat] = lambda: fake
     app.dependency_overrides[get_retriever] = lambda: FakeRetriever(TRECHOS)
     app.dependency_overrides[get_settings] = lambda: Settings(rag_regras=True)
-    app.dependency_overrides[get_hoje] = lambda: date(2026, 12, 1)
+    app.dependency_overrides[get_today] = lambda: date(2026, 12, 1)
     try:
         response = TestClient(app).post("/sugestao", json={"mensagem_cliente": "compra ontem"})
     finally:

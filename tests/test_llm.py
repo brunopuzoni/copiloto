@@ -11,12 +11,12 @@ from copiloto.config import Settings
 from copiloto.llm import (
     AnthropicChat,
     FakeChat,
-    Ferramenta,
-    LLMIndisponivelError,
     LLMOutputError,
+    LLMUnavailableError,
+    Tool,
     build_chat,
     estimate_cost,
-    executar_ferramenta,
+    run_tool,
 )
 
 
@@ -158,7 +158,7 @@ def erro_http(status: int, tipo: str) -> anthropic.APIStatusError:
 
 
 @pytest.mark.parametrize(
-    ("erro", "retentavel"),
+    ("erro", "retryable"),
     [
         (erro_http(429, "rate_limit_error"), True),
         (erro_http(529, "overloaded_error"), True),
@@ -168,7 +168,7 @@ def erro_http(status: int, tipo: str) -> anthropic.APIStatusError:
         (erro_http(402, "billing_error"), False),
     ],
 )
-def test_api_failures_become_llm_indisponivel(erro: Exception, retentavel: bool) -> None:
+def test_api_failures_become_llm_unavailable(erro: Exception, retryable: bool) -> None:
     chat, messages = make_chat(make_response())
 
     def falha(**kwargs: Any) -> Any:
@@ -177,10 +177,10 @@ def test_api_failures_become_llm_indisponivel(erro: Exception, retentavel: bool)
     messages.create = falha  # type: ignore[method-assign]
     messages.parse = falha  # type: ignore[method-assign]
 
-    with pytest.raises(LLMIndisponivelError) as exc:
+    with pytest.raises(LLMUnavailableError) as exc:
         chat.complete(system="s", user="u")
-    assert exc.value.retentavel is retentavel
-    with pytest.raises(LLMIndisponivelError):
+    assert exc.value.retryable is retryable
+    with pytest.raises(LLMUnavailableError):
         chat.complete_structured(system="s", user="u", output=Saida)
 
 
@@ -204,26 +204,26 @@ class Numero(BaseModel):
     n: int
 
 
-def dobrar() -> Ferramenta:
-    return Ferramenta("dobrar", "Dobra um número.", Numero, lambda e: Numero(n=e.n * 2))
+def dobrar() -> Tool:
+    return Tool("dobrar", "Dobra um número.", Numero, lambda e: Numero(n=e.n * 2))
 
 
-def test_execute_tool_validates_input_and_returns_json() -> None:
-    chamada, conteudo, erro = executar_ferramenta([dobrar()], "dobrar", {"n": 21})
-    assert chamada is not None
-    assert chamada.resultado == Numero(n=42)
-    assert (conteudo, erro) == ('{"n":42}', False)
+def test_run_tool_validates_input_and_returns_json() -> None:
+    call, content, is_error = run_tool([dobrar()], "dobrar", {"n": 21})
+    assert call is not None
+    assert call.result == Numero(n=42)
+    assert (content, is_error) == ('{"n":42}', False)
 
 
 @pytest.mark.parametrize(
-    ("nome", "dados", "mensagem"),
+    ("name", "data", "message"),
     [("triplicar", {"n": 1}, "desconhecida"), ("dobrar", {"n": "dois"}, "entrada inválida")],
 )
-def test_tool_errors_go_back_to_the_model(nome: str, dados: Any, mensagem: str) -> None:
-    chamada, conteudo, erro = executar_ferramenta([dobrar()], nome, dados)
-    assert chamada is None
-    assert erro
-    assert mensagem in conteudo
+def test_tool_errors_go_back_to_the_model(name: str, data: Any, message: str) -> None:
+    call, content, is_error = run_tool([dobrar()], name, data)
+    assert call is None
+    assert is_error
+    assert message in content
 
 
 def resposta_tool_use() -> SimpleNamespace:
@@ -253,7 +253,7 @@ def test_tool_loop_runs_the_tool_and_sends_the_result_back() -> None:
     result = chat.complete_structured_with_tools("s", "u", Saida, [dobrar()])
 
     assert result.output == Saida(resposta="42")
-    assert [(c.nome, c.resultado) for c in result.chamadas] == [("dobrar", Numero(n=42))]
+    assert [(c.name, c.result) for c in result.tool_calls] == [("dobrar", Numero(n=42))]
     assert messages.kwargs["tools"][0]["name"] == "dobrar"
     assert messages.kwargs["tools"][0]["input_schema"] == Numero.model_json_schema()
     # 2ª chamada: pergunta, pedido da tool (do assistente) e o resultado (do usuário).
@@ -280,20 +280,20 @@ def test_tool_loop_stops_at_the_iteration_limit() -> None:
     messages.parse = lambda **kwargs: resposta_tool_use()  # type: ignore[method-assign]
 
     with pytest.raises(LLMOutputError, match="passou de 3"):
-        chat.complete_structured_with_tools("s", "u", Saida, [dobrar()], max_iteracoes=3)
+        chat.complete_structured_with_tools("s", "u", Saida, [dobrar()], max_iterations=3)
 
 
 def test_fake_chat_runs_requested_tools() -> None:
-    fake = FakeChat(structured=Saida(resposta="ok"), tools_pedidas=[("dobrar", {"n": 5})])
+    fake = FakeChat(structured=Saida(resposta="ok"), requested_tools=[("dobrar", {"n": 5})])
 
     result = fake.complete_structured_with_tools("s", "u", Saida, [dobrar()])
 
-    assert [c.resultado for c in result.chamadas] == [Numero(n=10)]
+    assert [c.result for c in result.tool_calls] == [Numero(n=10)]
     assert fake.tool_results == [('{"n":10}', False)]
 
 
 def test_fake_chat_respects_the_iteration_limit() -> None:
-    fake = FakeChat(structured=Saida(resposta="ok"), tools_pedidas=[("dobrar", {"n": 1})] * 4)
+    fake = FakeChat(structured=Saida(resposta="ok"), requested_tools=[("dobrar", {"n": 1})] * 4)
 
     with pytest.raises(LLMOutputError):
-        fake.complete_structured_with_tools("s", "u", Saida, [dobrar()], max_iteracoes=4)
+        fake.complete_structured_with_tools("s", "u", Saida, [dobrar()], max_iterations=4)

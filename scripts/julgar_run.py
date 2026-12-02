@@ -22,7 +22,7 @@ from typing import Any
 
 from copiloto.chunking import chunk_by_section, load_documents
 from copiloto.config import get_settings
-from copiloto.juiz import Julgamento, build_juiz, descrever_problemas, julgar
+from copiloto.juiz import Julgamento, criar_juiz, descrever_problemas, julgar
 from copiloto.rag import SugestaoModelo
 from copiloto.store import SearchResult
 
@@ -59,7 +59,7 @@ def main() -> None:
     parser.add_argument("--repeticoes", type=int, default=1)
     args = parser.parse_args()
 
-    juiz = build_juiz(settings, args.modelo)
+    juiz = criar_juiz(settings, args.modelo)
     registros = json.loads(args.run.read_text(encoding="utf-8"))
     n = args.repeticoes
     print(f"juiz={args.modelo} rodada={args.run.name} repetições={n}\n")

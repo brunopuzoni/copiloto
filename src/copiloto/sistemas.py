@@ -14,7 +14,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
-from copiloto.llm import ChamadaFerramenta, Ferramenta
+from copiloto.llm import Tool, ToolCall
 from copiloto.regras import (
     CartaoNoSistema,
     ContestacaoNoSistema,
@@ -92,46 +92,46 @@ class SistemasMock:
         c = self.cartoes.get(consulta.final)
         return ResultadoCartao(encontrado=c is not None, cartao=c)
 
-    def ferramentas(self) -> list[Ferramenta]:
+    def tools(self) -> list[Tool]:
         return [
-            Ferramenta(
-                nome="consultar_contestacao",
-                descricao=(
+            Tool(
+                name="consultar_contestacao",
+                description=(
                     "Consulta uma contestação no sistema pelo número do protocolo. Use "
                     "quando a mensagem do cliente traz um número de protocolo de "
                     "contestação. Devolve status, data de abertura e se o "
                     "estabelecimento é no exterior. Não invente protocolo."
                 ),
-                entrada=ConsultaContestacao,
-                executar=self.consultar_contestacao,
+                input_model=ConsultaContestacao,
+                run=self.consultar_contestacao,
             ),
-            Ferramenta(
-                nome="consultar_cartao",
-                descricao=(
+            Tool(
+                name="consultar_cartao",
+                description=(
                     "Consulta um cartão no sistema pelos 4 últimos dígitos. Use quando a "
                     "mensagem do cliente traz o final do cartão. Devolve se está "
                     "bloqueado, o motivo e a data do bloqueio. Não invente o final."
                 ),
-                entrada=ConsultaCartao,
-                executar=self.consultar_cartao,
+                input_model=ConsultaCartao,
+                run=self.consultar_cartao,
             ),
         ]
 
 
-def aplicar_consultas(fatos: Fatos, chamadas: list[ChamadaFerramenta]) -> Fatos:
+def aplicar_consultas(fatos: Fatos, tool_calls: list[ToolCall]) -> Fatos:
     """Leva o que os sistemas disseram para os Fatos. Dado do sistema vence o que o
     cliente disse: o motivo do bloqueio registrado vale mais que a lembrança dele.
 
     `replace` (de dataclasses) cria uma cópia com os campos trocados: Fatos é imutável.
     """
-    for chamada in chamadas:
-        resultado = chamada.resultado
+    for call in tool_calls:
+        resultado = call.result
         if isinstance(resultado, ResultadoContestacao) and isinstance(
-            chamada.entrada, ConsultaContestacao
+            call.input, ConsultaContestacao
         ):
             c = resultado.contestacao
             if c is None:
-                fatos = replace(fatos, protocolo_nao_encontrado=chamada.entrada.protocolo)
+                fatos = replace(fatos, protocolo_nao_encontrado=call.input.protocolo)
             else:
                 fatos = replace(
                     fatos,
@@ -139,10 +139,10 @@ def aplicar_consultas(fatos: Fatos, chamadas: list[ChamadaFerramenta]) -> Fatos:
                         c.protocolo, c.data_abertura, c.exterior, c.status
                     ),
                 )
-        elif isinstance(resultado, ResultadoCartao) and isinstance(chamada.entrada, ConsultaCartao):
+        elif isinstance(resultado, ResultadoCartao) and isinstance(call.input, ConsultaCartao):
             k = resultado.cartao
             if k is None:
-                fatos = replace(fatos, cartao_nao_encontrado=chamada.entrada.final)
+                fatos = replace(fatos, cartao_nao_encontrado=call.input.final)
                 continue
             fatos = replace(
                 fatos,

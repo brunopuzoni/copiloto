@@ -3,9 +3,9 @@ from copiloto.juiz import (
     NOTA_FATOS_JUIZ,
     Problema,
     Veredito,
-    build_juiz_prompt,
     descrever_problemas,
     julgar,
+    montar_prompt_juiz,
     nao_e_problema,
 )
 from copiloto.llm import FakeChat
@@ -36,7 +36,7 @@ def veredito(*problemas: Problema) -> Veredito:
 
 
 def test_prompt_has_passages_message_and_both_parts_of_the_suggestion() -> None:
-    prompt = build_juiz_prompt("faz 4 meses, dá pra reclamar?", TRECHOS, SUGESTAO)
+    prompt = montar_prompt_juiz("faz 4 meses, dá pra reclamar?", TRECHOS, SUGESTAO)
 
     assert "[1] POL-CART-001 > Prazo para contestar\nAté 90 dias." in prompt
     assert "<mensagem_cliente>\nfaz 4 meses, dá pra reclamar?\n</mensagem_cliente>" in prompt
@@ -101,8 +101,8 @@ def test_judge_prompt_treats_unlisted_offers_as_unsupported() -> None:
 def test_decided_facts_count_as_support_only_when_present() -> None:
     fatos = "<fatos_decididos>\n- POL-CART-001 > Prazo: fora_do_prazo.\n</fatos_decididos>"
 
-    com = build_juiz_prompt("faz 4 meses?", TRECHOS, SUGESTAO, fatos)
-    sem = build_juiz_prompt("faz 4 meses?", TRECHOS, SUGESTAO)
+    com = montar_prompt_juiz("faz 4 meses?", TRECHOS, SUGESTAO, fatos)
+    sem = montar_prompt_juiz("faz 4 meses?", TRECHOS, SUGESTAO)
 
     assert f"{NOTA_FATOS_JUIZ}\n{fatos}" in com
     assert com.index("</trechos>") < com.index("<fatos_decididos>") < com.index("<mensagem")
