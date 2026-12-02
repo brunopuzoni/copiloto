@@ -43,6 +43,8 @@ Roadmap de estudo, uma fase por vez. Cada fase termina com algo demonstrável e,
 
 ## Fase 2: Agente, tools e evals
 
+**Fechada em 2026-12-02.** Linha de base final com 42 casos (run `20261202-021901`, k=5, híbrida, regras + tools + guardrails, juiz Haiku): 38/42 passando, 41/42 fiéis pelo juiz, 0 erros, US$ 0,041 por rodada com juiz (copiloto 0,019 + juiz 0,022). Extração: 43/44 campos em 21 mensagens. Decisões nos ADRs [0007](docs/adr/0007-llm-extrai-regras-decidem.md), [0008](docs/adr/0008-tool-calling-e-checagem-de-fatos.md) e [0009](docs/adr/0009-guardrails-em-codigo-e-eval-no-ci.md). As 4 falhas: 3 de busca na POL-CART-003 (limite do embedding, Fase 1) e 1 citação. Os itens abertos abaixo ficaram como melhorias.
+
 Ponto de partida: as falhas que sobraram na Fase 1 são de regra, não de busca. O modelo lê a política certa e erra a conclusão (`cartao-virtual` inventou condição; `limite-apos-pagamento` trocou "em até 1 dia útil" por "assim que"). Por isso a Fase 2 começa pelo "LLM extrai, regras decidem".
 
 - [x] Extração estruturada da mensagem do cliente (`extracao.py`: Haiku, todos os campos opcionais, datas relativas resolvidas em código) e regras em código para prazos e valores (`regras.py`, funções puras com testes de fronteira; dado que falta vira `falta_dado`, nunca chute). Ligado no `/sugestao` como `<fatos_decididos>` no conteúdo do usuário, `RAG_REGRAS=true` por padrão ([ADR 0007](docs/adr/0007-llm-extrai-regras-decidem.md))
@@ -52,12 +54,13 @@ Ponto de partida: as falhas que sobraram na Fase 1 são de regra, não de busca.
 - [x] Tool calling com sistemas mock (`consultar_contestacao`, `consultar_cartao`, dados em `data/mock/`): loop no `AnthropicChat` atrás do `ChatProvider`, limite de 4 chamadas, `FakeChat` com tools nos testes. O resultado estruturado vai direto para os `Fatos` e `regras.py` decide (prazo de resposta 30/60 dias, 2ª via pelo motivo registrado). 42 casos: 38 antigos estáveis (passou 35), 4 de tool 4/4 com tools; copiloto +10% de custo
 - [ ] Mesmo loop via Bedrock Converse API quando o case for liberado
 - [ ] Checagem de "confirmar o que o sistema já disse" (com contestação nacional, o modelo ainda menciona os 60 dias do exterior)
-- [ ] Guardrails próprios: mascarar PII, recusar fora de escopo
+- [x] Guardrails próprios em código, sem chamada a mais: PII mascarada antes do modelo, dos logs e das rodadas (cartão com Luhn e final visível, CPF com dígito verificador, CVV com rótulo, telefone, e-mail); fora do escopo com resposta padrão sem o modelo principal (tipo `fora_do_escopo` na extração + cosseno < 0,65). Nenhum caso do golden quebrou ([ADR 0009](docs/adr/0009-guardrails-em-codigo-e-eval-no-ci.md))
+- [x] JSON cortado (~1 por rodada): era o `Veredito` do juiz, que chegava a 1.960 de 2.048 tokens. `JUIZ_MAX_TOKENS=4096`, sem custo a mais
 - [x] Golden set inicial: 14 casos em `data/eval/golden.jsonl` (2 fora do escopo) e checagens determinísticas: seção recuperada, citação e fatos por regex (`scripts/eval_sugestao.py`, resultados em `data/eval/runs/`)
 - [x] Golden set com 32 casos (3 fora do escopo, 1 com instrução injetada): com 14, 1 caso = 7 pontos percentuais e o ruído do juiz já mudava 2
 - [x] LLM-as-judge de fidelidade (`juiz.py`, `scripts/julgar_run.py`): problemas por frase com gravidade, fiel = nenhum grave. O juiz muda de ideia em ~3/14 casos entre repetições, então diferença de até 2 em "fiel" é ruído
 - [ ] Juiz por maioria de 3 repetições, se o ruído atrapalhar as comparações
-- [ ] Evals no CI com limiar mínimo (golden set completo em job manual, para controlar custo)
+- [x] Evals no CI com limiar mínimo: job manual (`workflow_dispatch`) com pgvector como service, ingestão no job, `--juiz --min-passou 38 --min-fiel 36` e a rodada como artifact. Falta só o secret `ANTHROPIC_API_KEY` no repositório
 - [ ] (Opcional) Qdrant no Docker comparado ao pgvector com o golden set
 
 ## Fase 3: AWS de verdade

@@ -3,6 +3,7 @@
 - Status: aceito
 - Data: 2026-12-02
 - Complementa: [ADR 0007](0007-llm-extrai-regras-decidem.md)
+- Continuação: [ADR 0009](0009-guardrails-em-codigo-e-eval-no-ci.md) (guardrails, JSON cortado, eval no CI)
 
 ## Contexto
 Com o [ADR 0007](0007-llm-extrai-regras-decidem.md), as regras decidem prazos e valores, mas só com o que o cliente escreve. Ficaram três pontas soltas:
@@ -31,7 +32,7 @@ Golden set com 42 casos: os 38 de antes e 4 que precisam de tool (protocolo exis
 \* Reavaliado depois de dois ajustes no golden, que não mudam a resposta: `tool-sem-protocolo` passou a ser "sem política esperada" (a resposta certa só pede o protocolo e não tem o que citar), e a regex de `tool-protocolo-inexistente` passou a aceitar "não encontramos". Como as rodadas foram avaliadas, sem esses ajustes: 3/4 em cada.
 \** Nesta rodada, `tool-protocolo-inexistente` pediu o protocolo que o cliente tinha dado: era o bug do item 5, corrigido depois dela.
 
-Os erros (1 por rodada, em casos diferentes) são JSON cortado no limite de tokens, o mesmo modo de falha do [ADR 0006](0006-juiz-e-contexto.md). Na rota, ele vira 502.
+Os erros (1 por rodada, em casos diferentes) são JSON cortado no limite de tokens. Era o juiz, não o copiloto, corrigido no [ADR 0009](0009-guardrails-em-codigo-e-eval-no-ci.md).
 
 Eval da extração (1 rodada, `20261202-013003`): 16/16 mensagens e 39/39 campos, US$ 0,0028.
 
