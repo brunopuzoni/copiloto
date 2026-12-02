@@ -3,6 +3,7 @@
 - Status: aceito
 - Data: 2026-12-02
 - Complementa: [ADR 0006](0006-juiz-e-contexto.md)
+- Continuação: [ADR 0008](0008-tool-calling-e-checagem-de-fatos.md) (checagem de contradição, eval da extração, tool calling)
 
 ## Contexto
 No fim da Fase 1, o que sobrava eram falhas de regra, não de busca. O modelo lia a política certa e errava a conclusão: em `cartao-virtual` inventou uma condição, em `limite-apos-pagamento` trocou "em até 1 dia útil" por "assim que". E há uma classe de erro que nem o modelo nem o juiz conseguem ver: o prompt não tinha a data de hoje, então "a compra foi em 28 de agosto, dá pra contestar?" não tinha como ser respondida, e o juiz, sem a data, também não percebia quando a resposta errava.

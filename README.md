@@ -45,10 +45,16 @@ uv run ruff check . && uv run ruff format --check .
 uv run mypy src tests scripts
 ```
 
-Avaliação com o golden set (chama o modelo de verdade, uns US$ 0,016 por rodada, ou 0,036 com --juiz):
+Avaliação com o golden set (chama o modelo de verdade, uns US$ 0,02 por rodada, ou 0,04 com --juiz):
 
 ```bash
 uv run python scripts/eval_sugestao.py --verbose
+```
+
+Avaliação só da extração (campos esperados por mensagem, uns US$ 0,003):
+
+```bash
+uv run python scripts/eval_extracao.py
 ```
 
 ## Andamento e decisões

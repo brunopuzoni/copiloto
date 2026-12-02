@@ -47,10 +47,11 @@ Ponto de partida: as falhas que sobraram na Fase 1 são de regra, não de busca.
 
 - [x] Extração estruturada da mensagem do cliente (`extracao.py`: Haiku, todos os campos opcionais, datas relativas resolvidas em código) e regras em código para prazos e valores (`regras.py`, funções puras com testes de fronteira; dado que falta vira `falta_dado`, nunca chute). Ligado no `/sugestao` como `<fatos_decididos>` no conteúdo do usuário, `RAG_REGRAS=true` por padrão ([ADR 0007](docs/adr/0007-llm-extrai-regras-decidem.md))
 - [x] Medido com 38 casos (32 + 6 de fronteira de prazo e valor): passou 35/38 com regras nas 3 rodadas x 34–35/38 sem; fiel 33–35 x 31–35 (empate no ruído). Nos casos de fronteira, sem regras a resposta promete crédito provisório fora do prazo (e o juiz dá fiel); com regras, acerta prazo, data e crédito nas 3 rodadas. Custo do copiloto +55% (US$ 0,0105 → 0,0162 por rodada)
-- [ ] Eval da extração: campos esperados por caso no golden (um erro de extração vira fato errado com cara de certo; já aconteceu com cobrança recorrente x em dobro)
-- [ ] Checagem em código de que a resposta não contradiz os fatos decididos (o modelo ainda acrescenta condição em `cartao-virtual` às vezes)
-- [ ] Tool calling via Bedrock Converse API com sistemas mock (`consultar_contestacao`, `consultar_cartao`)
-- [ ] Tool calling com as mesmas regras: a tool retorna dado estruturado do sistema (no lugar do que hoje vem da extração) e `regras.py` decide
+- [x] Eval da extração (`data/eval/extracao.jsonl`, `scripts/eval_extracao.py`): 16 mensagens, acerto por campo; 39/39 na primeira rodada, US$ 0,003 ([ADR 0008](docs/adr/0008-tool-calling-e-checagem-de-fatos.md))
+- [x] Checagem em código de contradição com os fatos (`contradicoes.py`, regex por frase, sem LLM): gera de novo uma vez com nota, depois avisa. `cartao-virtual` fiel em 3/3 rodadas (antes 1/3)
+- [x] Tool calling com sistemas mock (`consultar_contestacao`, `consultar_cartao`, dados em `data/mock/`): loop no `AnthropicChat` atrás do `ChatProvider`, limite de 4 chamadas, `FakeChat` com tools nos testes. O resultado estruturado vai direto para os `Fatos` e `regras.py` decide (prazo de resposta 30/60 dias, 2ª via pelo motivo registrado). 42 casos: 38 antigos estáveis (passou 35), 4 de tool 4/4 com tools; copiloto +10% de custo
+- [ ] Mesmo loop via Bedrock Converse API quando o case for liberado
+- [ ] Checagem de "confirmar o que o sistema já disse" (com contestação nacional, o modelo ainda menciona os 60 dias do exterior)
 - [ ] Guardrails próprios: mascarar PII, recusar fora de escopo
 - [x] Golden set inicial: 14 casos em `data/eval/golden.jsonl` (2 fora do escopo) e checagens determinísticas: seção recuperada, citação e fatos por regex (`scripts/eval_sugestao.py`, resultados em `data/eval/runs/`)
 - [x] Golden set com 32 casos (3 fora do escopo, 1 com instrução injetada): com 14, 1 caso = 7 pontos percentuais e o ruído do juiz já mudava 2
