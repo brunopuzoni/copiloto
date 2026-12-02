@@ -232,3 +232,35 @@ def test_a_failed_extraction_falls_back_to_the_plain_prompt() -> None:
     assert gerada.sugestao == SEM_SIM
     assert gerada.extracao is None
     assert chat.calls[-1] == (SUGESTAO_SYSTEM, build_user_prompt("?", [A]))
+
+
+CARTAO_VIRTUAL = ExtracaoCaso(tipo_caso="perda_roubo_clonagem", assuntos=["cartao_provisorio"])
+COM_CONDICAO = SugestaoModelo(
+    resposta_cliente="O cartão virtual depende do motivo do bloqueio [1].", confirmar_antes=[]
+)
+SEM_CONDICAO = SugestaoModelo(
+    resposta_cliente="O cartão virtual fica disponível em até 1 hora [1].", confirmar_antes=[]
+)
+
+
+def test_a_contradiction_with_the_facts_generates_again_with_a_note() -> None:
+    chat = FakeChat(structured=[CARTAO_VIRTUAL, COM_CONDICAO, SEM_CONDICAO])
+
+    gerada = sugerir("?", chat, FakeRetriever([A]), regras=True, hoje=HOJE)
+
+    assert len(chat.calls) == 3  # extração, sugestão, de novo
+    assert "contradizia um fato decidido" in chat.calls[2][1]
+    assert "cartão virtual" in chat.calls[2][1]
+    assert gerada.sugestao == SEM_CONDICAO
+    assert gerada.regenerada
+    assert gerada.avisos == []
+
+
+def test_a_persistent_contradiction_becomes_a_warning() -> None:
+    chat = FakeChat(structured=[CARTAO_VIRTUAL, COM_CONDICAO, COM_CONDICAO])
+
+    gerada = sugerir("?", chat, FakeRetriever([A]), regras=True, hoje=HOJE)
+
+    assert len(chat.calls) == 3
+    assert gerada.contradicoes
+    assert "contradizer um fato decidido" in gerada.avisos[0]

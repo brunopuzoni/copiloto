@@ -124,6 +124,7 @@ def main() -> None:
             "cache_read_tokens": gerada.uso.cache_read_tokens,
             "input_tokens": gerada.uso.input_tokens,
             "abertura_categorica": gerada.abertura_categorica,
+            "contradicoes": gerada.contradicoes,
             "extracao": gerada.extracao.model_dump(mode="json") if gerada.extracao else None,
             "decisoes": [asdict(d) for d in gerada.decisoes],
             "fatos": gerada.fatos,
@@ -141,8 +142,8 @@ def main() -> None:
             }
             linha += f"  {marca(julgamento.fiel)} {len(julgamento.leves)} leve(s)"
         if gerada.regenerada:
-            linha += "  (gerada de novo: abria com sim/não)"
-            if gerada.abertura_categorica:
+            linha += "  (gerada de novo)"
+            if gerada.abertura_categorica or gerada.contradicoes:
                 linha += " [insistiu]"
         registros.append(registro)
         print(linha)
@@ -170,7 +171,9 @@ def main() -> None:
     extracoes = sum(reg["extracao"] is not None for reg in registros)
     chamadas = len(resultados) + regeneradas + extracoes
     print(f"custo do copiloto: US$ {custo:.6f} ({chamadas} chamadas, {extracoes} extrações)")
-    print(f"geradas de novo (abriam com sim/não): {regeneradas}")
+    print(f"geradas de novo (sim/não ou contradição): {regeneradas}")
+    insistiram = sum(bool(reg["contradicoes"]) for reg in registros)
+    print(f"contradições com os fatos que sobraram: {insistiram}")
     lidos = sum(int(str(reg["cache_read_tokens"])) for reg in registros)
     entrada = sum(int(str(reg["input_tokens"])) for reg in registros)
     print(f"tokens de entrada do copiloto: {entrada} sem cache + {lidos} lidos do cache")

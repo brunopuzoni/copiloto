@@ -13,6 +13,7 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel, Field
 
+from copiloto.contradicoes import contradicoes
 from copiloto.embeddings import EmbeddingProvider
 from copiloto.extracao import ExtracaoCaso, extrair
 from copiloto.llm import ChatProvider, ChatResult, LLMOutputError, somar_uso
@@ -154,10 +155,14 @@ def cited_numbers(text: str, total: int) -> set[int]:
 # "Não é preciso..." começam com "não" sem ser um veredito categórico.
 _ABERTURA_CATEGORICA = re.compile(r"^\W*(sim|não|nao)\s*[,.!;:—-]", re.IGNORECASE)
 
-REVISAO_ABERTURA = (
-    '\n\n<revisao>Sua sugestão anterior começava com "{palavra}", mas a resposta '
-    "depende do que está em confirmar_antes. Gere a sugestão de novo começando pela "
-    'regra e pela condição, sem "sim" nem "não" no início.</revisao>'
+REVISAO = "\n\n<revisao>{notas}\nGere a sugestão de novo corrigindo isso.</revisao>"
+NOTA_ABERTURA = (
+    'Sua sugestão anterior começava com "{palavra}", mas a resposta depende do que está '
+    'em confirmar_antes. Comece pela regra e pela condição, sem "sim" nem "não" no início.'
+)
+NOTA_CONTRADICAO = (
+    "Sua sugestão anterior contradizia um fato decidido pelo sistema: {descricao}. Os "
+    "fatos decididos são certos; a resposta tem que concordar com eles."
 )
 
 
@@ -196,8 +201,10 @@ class SugestaoGerada:
     citadas: set[int]  # números dos trechos que aparecem como [n] na sugestão
     uso: ChatResult  # soma das chamadas, se houve uma segunda
     consulta: str = ""  # o que foi para a busca (a mensagem, ou ela + a reescrita)
-    regenerada: bool = False  # a primeira abriu com "sim"/"não" e foi gerada de novo
+    # A primeira abriu com "sim"/"não" ou contradisse um fato, e foi gerada de novo.
+    regenerada: bool = False
     abertura_categorica: bool = False  # mesmo depois de gerar de novo
+    contradicoes: list[str] = field(default_factory=list)  # idem, fatos contraditos
     # Só com as regras ligadas: o que o modelo extraiu, o que as regras decidiram e o
     # bloco que foi para o prompt (o juiz recebe o mesmo bloco).
     extracao: ExtracaoCaso | None = None
@@ -206,12 +213,29 @@ class SugestaoGerada:
 
     @property
     def avisos(self) -> list[str]:
+        avisos = [
+            f"A resposta pode contradizer um fato decidido pelo sistema ({c}): confira "
+            "antes de enviar."
+            for c in self.contradicoes
+        ]
         if self.abertura_categorica:
-            return [
+            avisos.append(
                 "A resposta começa com sim ou não, mas depende do que está em "
                 "confirmar_antes: confira antes de enviar."
-            ]
-        return []
+            )
+        return avisos
+
+
+def notas_de_revisao(sugestao: SugestaoModelo, decisoes: Sequence[Decisao]) -> list[str]:
+    """O que corrigir numa segunda tentativa; lista vazia se a sugestão está boa."""
+    notas = [
+        NOTA_CONTRADICAO.format(descricao=c)
+        for c in contradicoes(sugestao.resposta_cliente, decisoes)
+    ]
+    palavra = abertura_categorica(sugestao)
+    if palavra:
+        notas.append(NOTA_ABERTURA.format(palavra=palavra))
+    return notas
 
 
 def sugerir(
@@ -230,8 +254,9 @@ def sugerir(
     entram no prompt como fatos que a resposta não pode contradizer. Se a extração
     falhar, segue sem os fatos: é o mesmo caminho de antes.
 
-    Se a sugestão abre com "sim"/"não" e ainda tem algo a confirmar, gera de novo uma
-    vez, dizendo ao modelo o que corrigir. Se insistir, a sugestão sai com um aviso.
+    Se a sugestão abre com "sim"/"não" e ainda tem algo a confirmar, ou se contradiz um
+    fato decidido (checagem por regex em contradicoes.py), gera de novo uma vez, dizendo
+    ao modelo o que corrigir. Se insistir, a sugestão sai com um aviso.
     Fica fora da rota para o script de avaliação rodar exatamente o mesmo caminho.
     """
     consulta, uso_reescrita = mensagem_cliente, None
@@ -256,12 +281,12 @@ def sugerir(
         if anterior:
             uso = somar_uso(anterior, uso)
 
-    palavra = abertura_categorica(sugestao)
-    if palavra:
+    notas = notas_de_revisao(sugestao, decisoes)
+    if notas:
         try:
             result = chat.complete_structured(
                 system=SUGESTAO_SYSTEM,
-                user=user + REVISAO_ABERTURA.format(palavra=palavra),
+                user=user + REVISAO.format(notas="\n".join(notas)),
                 output=SugestaoModelo,
             )
             sugestao, uso, regenerada = result.output, somar_uso(uso, result.usage), True
@@ -280,6 +305,7 @@ def sugerir(
         consulta=consulta,
         regenerada=regenerada,
         abertura_categorica=abertura_categorica(sugestao) is not None,
+        contradicoes=contradicoes(sugestao.resposta_cliente, decisoes),
         extracao=extracao,
         decisoes=decisoes,
         fatos=fatos,
