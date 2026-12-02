@@ -6,6 +6,7 @@ from copiloto.extracao import ExtracaoCaso, QuandoFoi
 from copiloto.llm import FakeChat
 from copiloto.prompts import EXTRACAO_SYSTEM, REESCRITA_SYSTEM, SUGESTAO_SYSTEM
 from copiloto.rag import (
+    RESPOSTA_FORA_DO_ESCOPO,
     FakeRetriever,
     SugestaoModelo,
     abertura_categorica,
@@ -128,6 +129,9 @@ def test_rewrite_goes_to_the_search_but_the_prompt_keeps_the_original_message() 
         def retrieve(self, query: str, k: int = 3) -> list[SearchResult]:
             self.consultas.append(query)
             return [A]
+
+        def similaridade_maxima(self, query: str) -> float:
+            return 0.0
 
     chat = FakeChat(text="produto não entregue prazo para abrir disputa", structured=SEM_SIM)
     retriever = Gravador()
@@ -264,3 +268,63 @@ def test_a_persistent_contradiction_becomes_a_warning() -> None:
     assert len(chat.calls) == 3
     assert gerada.contradicoes
     assert "contradizer um fato decidido" in gerada.avisos[0]
+
+
+FORA = ExtracaoCaso(tipo_caso="fora_do_escopo")
+POUCO_PARECIDO = SearchResult("POL-CART-005", "Limite", "Limite online", "...", 0.3)
+MUITO_PARECIDO = SearchResult("POL-CART-005", "Limite", "Limite online", "...", 0.8)
+
+
+def test_out_of_scope_gets_the_standard_answer_without_the_main_model() -> None:
+    chat = FakeChat(structured=[FORA, SEM_SIM])
+
+    gerada = sugerir(
+        "rendimento da poupança?",
+        chat,
+        FakeRetriever([POUCO_PARECIDO]),
+        regras=True,
+        hoje=HOJE,
+        limiar_fora_do_escopo=0.65,
+    )
+
+    assert len(chat.calls) == 1  # só a extração
+    assert gerada.fora_do_escopo
+    assert gerada.sugestao == RESPOSTA_FORA_DO_ESCOPO
+    assert gerada.sugestao.confirmar_antes  # o atendente sabe que precisa confirmar
+
+
+def test_a_close_passage_overrides_the_out_of_scope_label() -> None:
+    # Rede de segurança: a extração pode errar, e um trecho muito parecido sugere que
+    # a política cobre o assunto. Aí o modelo responde normalmente.
+    chat = FakeChat(structured=[FORA, SEM_SIM])
+    gerada = sugerir(
+        "?", chat, FakeRetriever([MUITO_PARECIDO]), regras=True, limiar_fora_do_escopo=0.65
+    )
+    assert not gerada.fora_do_escopo
+    assert len(chat.calls) == 2
+
+
+def test_without_threshold_out_of_scope_still_goes_to_the_model() -> None:
+    chat = FakeChat(structured=[FORA, SEM_SIM])
+    gerada = sugerir("?", chat, FakeRetriever([POUCO_PARECIDO]), regras=True)
+    assert not gerada.fora_do_escopo
+
+
+def test_personal_data_is_masked_before_any_model_call() -> None:
+    chat = FakeChat(structured=[ExtracaoCaso(), SEM_SIM])
+
+    gerada = sugerir(
+        "meu cpf é 529.982.247-25 e o cartão 4111 1111 1111 1111",
+        chat,
+        FakeRetriever([A]),
+        regras=True,
+        hoje=HOJE,
+    )
+
+    for _, user in chat.calls:
+        assert "529.982.247-25" not in user
+        assert "4111 1111 1111 1111" not in user
+    assert "[cartão final 1111]" in chat.calls[1][1]
+    assert gerada.mensagem == "meu cpf é [CPF] e o cartão [cartão final 1111]"
+    assert gerada.pii == ["cartao", "cpf"]
+    assert "Dados pessoais mascarados" in gerada.avisos[-1]

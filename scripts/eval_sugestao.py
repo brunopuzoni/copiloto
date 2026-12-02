@@ -112,9 +112,10 @@ def main() -> None:
                 regras=args.regras,
                 hoje=hoje,
                 ferramentas=ferramentas,
+                limiar_fora_do_escopo=settings.rag_limiar_fora_do_escopo if args.regras else None,
             )
             julgamento = (
-                julgar(juiz, caso.pergunta, gerada.trechos, gerada.sugestao, gerada.fatos)
+                julgar(juiz, gerada.mensagem, gerada.trechos, gerada.sugestao, gerada.fatos)
                 if juiz
                 else None
             )
@@ -138,6 +139,8 @@ def main() -> None:
             "extracao": gerada.extracao.model_dump(mode="json") if gerada.extracao else None,
             "decisoes": [asdict(d) for d in gerada.decisoes],
             "fatos": gerada.fatos,
+            "fora_do_escopo": gerada.fora_do_escopo,
+            "pii": gerada.pii,
             "chamadas": [
                 {
                     "nome": c.nome,
@@ -159,6 +162,8 @@ def main() -> None:
                 "custo_usd": julgamento.uso.cost_usd,
             }
             linha += f"  {marca(julgamento.fiel)} {len(julgamento.leves)} leve(s)"
+        if gerada.fora_do_escopo:
+            linha += "  (fora do escopo: resposta padrão)"
         if gerada.regenerada:
             linha += "  (gerada de novo)"
             if gerada.abertura_categorica or gerada.contradicoes:

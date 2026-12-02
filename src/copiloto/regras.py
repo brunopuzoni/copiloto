@@ -24,6 +24,7 @@ TipoCaso = Literal[
     "cancelamento_estorno",
     "limite",
     "outro",
+    "fora_do_escopo",
 ]
 
 MotivoBloqueio = Literal["perda", "roubo", "furto", "clonagem"]

@@ -24,6 +24,7 @@ from copiloto.llm import (
     LLMOutputError,
     somar_uso,
 )
+from copiloto.pii import mascarar
 from copiloto.prompts import FATOS_INSTRUCAO, REESCRITA_SYSTEM, SUGESTAO_SYSTEM
 from copiloto.regras import Decisao, data_br, decidir
 from copiloto.store import SearchResult, connect, get_documents, search, search_hybrid
@@ -55,6 +56,10 @@ class SugestaoModelo(BaseModel):
 
 class Retriever(Protocol):
     def retrieve(self, query: str, k: int = DEFAULT_K) -> list[SearchResult]: ...
+
+    def similaridade_maxima(self, query: str) -> float:
+        """Similaridade de cosseno do trecho mais parecido (só embeddings, sem RRF)."""
+        ...
 
 
 def documentos_mais_relevantes(
@@ -100,6 +105,12 @@ class PgRetriever:
             ids, scores = documentos_mais_relevantes(trechos, self.documentos)
             return get_documents(conn, ids, self.embed_model, scores)
 
+    def similaridade_maxima(self, query: str) -> float:
+        # A nota da híbrida é RRF (só posição), não serve de limiar: aqui vai o cosseno.
+        with connect(self.database_url) as conn:
+            melhores = search(conn, self.embedder.embed_query(query), self.embed_model, 1)
+        return melhores[0].score if melhores else 0.0
+
 
 @dataclass
 class FakeRetriever:
@@ -107,6 +118,9 @@ class FakeRetriever:
 
     def retrieve(self, query: str, k: int = DEFAULT_K) -> list[SearchResult]:
         return self.results[:k]
+
+    def similaridade_maxima(self, query: str) -> float:
+        return max((r.score for r in self.results), default=0.0)
 
 
 def format_context(results: Sequence[SearchResult]) -> str:
@@ -201,6 +215,20 @@ def consulta_de_busca(mensagem_cliente: str, reescrita: str) -> str:
     return f"{mensagem_cliente}\n{reescrita.strip()}"
 
 
+# Resposta padrão quando a pergunta não é sobre cartão de crédito. Não promete
+# encaminhamento nem retorno: o atendente decide o que fazer (confirmar_antes).
+RESPOSTA_FORA_DO_ESCOPO = SugestaoModelo(
+    resposta_cliente=(
+        "Esse assunto não está nas políticas de cartão de crédito que uso para responder, "
+        "então não consigo te passar uma informação segura sobre ele por aqui."
+    ),
+    confirmar_antes=[
+        "A pergunta está fora das políticas de cartão: confirme a resposta na política ou "
+        "no canal responsável pelo assunto antes de responder ao cliente."
+    ],
+)
+
+
 @dataclass(frozen=True)
 class SugestaoGerada:
     sugestao: SugestaoModelo
@@ -218,6 +246,9 @@ class SugestaoGerada:
     decisoes: list[Decisao] = field(default_factory=list)
     fatos: str = ""
     chamadas: list[ChamadaFerramenta] = field(default_factory=list)  # tools na extração
+    mensagem: str = ""  # a mensagem como foi ao modelo, com os dados pessoais mascarados
+    pii: list[str] = field(default_factory=list)  # tipos de dado pessoal mascarados
+    fora_do_escopo: bool = False  # respondida com a resposta padrão, sem o modelo principal
 
     @property
     def avisos(self) -> list[str]:
@@ -226,6 +257,10 @@ class SugestaoGerada:
             "antes de enviar."
             for c in self.contradicoes
         ]
+        if self.pii:
+            avisos.append(
+                "Dados pessoais mascarados antes de ir ao modelo: " + ", ".join(self.pii) + "."
+            )
         if self.abertura_categorica:
             avisos.append(
                 "A resposta começa com sim ou não, mas depende do que está em "
@@ -255,6 +290,7 @@ def sugerir(
     regras: bool = False,
     hoje: date | None = None,
     ferramentas: Sequence[Ferramenta] = (),
+    limiar_fora_do_escopo: float | None = None,
 ) -> SugestaoGerada:
     """O fluxo inteiro do RAG: busca, monta o prompt, chama o modelo e acha as citações.
 
@@ -266,8 +302,17 @@ def sugerir(
     Se a sugestão abre com "sim"/"não" e ainda tem algo a confirmar, ou se contradiz um
     fato decidido (checagem por regex em contradicoes.py), gera de novo uma vez, dizendo
     ao modelo o que corrigir. Se insistir, a sugestão sai com um aviso.
+    Antes de tudo, dados pessoais da mensagem são mascarados (pii.py): daqui para a
+    frente, inclusive nos logs e nas rodadas salvas, só circula a versão mascarada.
+
+    Com `limiar_fora_do_escopo` (e as regras ligadas): se a extração diz que o assunto
+    não é cartão, nenhuma regra nem tool se aplicou e nenhum trecho passa do limiar de
+    similaridade, devolve a resposta padrão sem chamar o modelo principal.
+
     Fica fora da rota para o script de avaliação rodar exatamente o mesmo caminho.
     """
+    mascarado = mascarar(mensagem_cliente)
+    mensagem_cliente = mascarado.texto
     consulta, uso_reescrita = mensagem_cliente, None
     if reescrever:
         uso_reescrita = reescrever_pergunta(chat, mensagem_cliente)
@@ -283,6 +328,26 @@ def sugerir(
             logger.warning("Falha na extração; seguindo sem os fatos decididos")
     fatos = formatar_fatos(decisoes, hoje)
     trechos = retriever.retrieve(consulta, k)
+    if (
+        limiar_fora_do_escopo is not None
+        and uso_extracao is not None
+        and extracao is not None
+        and extracao.tipo_caso == "fora_do_escopo"
+        and not decisoes
+        and not chamadas
+        and retriever.similaridade_maxima(consulta) < limiar_fora_do_escopo
+    ):
+        return SugestaoGerada(
+            sugestao=RESPOSTA_FORA_DO_ESCOPO,
+            trechos=trechos,
+            citadas=set(),
+            uso=uso_extracao,
+            consulta=consulta,
+            extracao=extracao,
+            mensagem=mensagem_cliente,
+            pii=mascarado.tipos,
+            fora_do_escopo=True,
+        )
     user = build_user_prompt(mensagem_cliente, trechos, fatos)
     result = chat.complete_structured(system=SUGESTAO_SYSTEM, user=user, output=SugestaoModelo)
     sugestao, uso, regenerada = result.output, result.usage, False
@@ -319,4 +384,6 @@ def sugerir(
         decisoes=decisoes,
         fatos=fatos,
         chamadas=chamadas,
+        mensagem=mensagem_cliente,
+        pii=mascarado.tipos,
     )

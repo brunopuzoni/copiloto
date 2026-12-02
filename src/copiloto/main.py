@@ -106,6 +106,7 @@ def sugestao(
             regras=settings.rag_regras,
             hoje=hoje,
             ferramentas=ferramentas,
+            limiar_fora_do_escopo=settings.rag_limiar_fora_do_escopo,
         )
     except LLMIndisponivelError as exc:
         # 503: o serviço de que dependemos está fora agora. Retry-After só quando
