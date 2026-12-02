@@ -6,7 +6,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    # env_parse_none_str: "null" no .env vira None (para desligar o limiar fora do escopo).
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", env_parse_none_str="null")
 
     app_env: str = "local"
     aws_region: str = "us-east-1"
@@ -56,8 +57,9 @@ class Settings(BaseSettings):
     rag_ferramentas: bool = True
     # Pergunta fora do escopo (a extração diz que não é cartão e nenhum trecho passa
     # deste cosseno) recebe a resposta padrão, sem o modelo principal (ADR 0009).
-    # None desliga. 0.65: acima do trecho mais parecido das 3 perguntas fora do escopo
-    # do golden (0,614) e uma margem de segurança contra erro de classificação.
+    # None (RAG_LIMIAR_FORA_DO_ESCOPO=null) desliga. 0.65: acima do trecho mais parecido
+    # das 3 perguntas fora do escopo do golden (0,614) e uma margem de segurança contra
+    # erro de classificação.
     rag_limiar_fora_do_escopo: float | None = 0.65
 
 
