@@ -1,5 +1,6 @@
 import logging
 from datetime import date
+from functools import lru_cache
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException
@@ -7,8 +8,15 @@ from pydantic import BaseModel, Field
 
 from copiloto.config import Settings, get_settings
 from copiloto.embeddings import get_fastembed_provider
-from copiloto.llm import ChatProvider, LLMIndisponivelError, LLMOutputError, build_chat
+from copiloto.llm import (
+    ChatProvider,
+    Ferramenta,
+    LLMIndisponivelError,
+    LLMOutputError,
+    build_chat,
+)
 from copiloto.rag import PgRetriever, Retriever, sugerir
+from copiloto.sistemas import SistemasMock
 
 app = FastAPI(title="Copiloto de Atendimento", version="0.1.0")
 logger = logging.getLogger(__name__)
@@ -33,6 +41,16 @@ def get_retriever(settings: Annotated[Settings, Depends(get_settings)]) -> Retri
         peso_texto=settings.rag_peso_texto,
         documentos=settings.rag_documentos,
     )
+
+
+@lru_cache
+def _sistemas() -> SistemasMock:
+    return SistemasMock.carregar()
+
+
+def get_ferramentas(settings: Annotated[Settings, Depends(get_settings)]) -> list[Ferramenta]:
+    # Os sistemas mock são lidos do disco uma vez por processo (lru_cache).
+    return _sistemas().ferramentas() if settings.rag_ferramentas else []
 
 
 def get_hoje() -> date:
@@ -76,6 +94,7 @@ def sugestao(
     retriever: Annotated[Retriever, Depends(get_retriever)],
     settings: Annotated[Settings, Depends(get_settings)],
     hoje: Annotated[date, Depends(get_hoje)],
+    ferramentas: Annotated[list[Ferramenta], Depends(get_ferramentas)],
 ) -> SugestaoResponse:
     try:
         gerada = sugerir(
@@ -86,6 +105,7 @@ def sugestao(
             settings.rag_reescrever,
             regras=settings.rag_regras,
             hoje=hoje,
+            ferramentas=ferramentas,
         )
     except LLMIndisponivelError as exc:
         # 503: o serviço de que dependemos está fora agora. Retry-After só quando

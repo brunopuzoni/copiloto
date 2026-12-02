@@ -32,6 +32,7 @@ MotivoBloqueio = Literal["perda", "roubo", "furto", "clonagem"]
 # quando o dado que ela usa aparece na mensagem (ex.: a data de uma compra não reconhecida
 # liga o prazo de contestação mesmo que o cliente não pergunte do prazo).
 Assunto = Literal[
+    "status_contestacao",
     "prazo_contestacao",
     "credito_provisorio",
     "prazo_resposta_contestacao",
@@ -62,6 +63,27 @@ DISPUTA_DE_DIAS, DISPUTA_ATE_DIAS = 15, 120  # POL-CART-003
 NOVO_PEDIDO_LIMITE_DIAS = 90  # POL-CART-005
 
 
+StatusContestacao = Literal["em_analise", "procedente", "improcedente"]
+
+
+@dataclass(frozen=True)
+class ContestacaoNoSistema:
+    """O que o sistema de contestações diz (via tool), não o que o cliente diz."""
+
+    protocolo: str
+    data_abertura: date
+    exterior: bool
+    status: StatusContestacao
+
+
+@dataclass(frozen=True)
+class CartaoNoSistema:
+    final: str
+    bloqueado: bool
+    motivo_bloqueio: MotivoBloqueio | None
+    data_bloqueio: date | None
+
+
 @dataclass(frozen=True)
 class Fatos:
     """O que se sabe do caso, já em tipos de Python. None = a mensagem não diz."""
@@ -79,6 +101,14 @@ class Fatos:
     horas_antes_do_bloqueio: int | None = None
     compra_depois_do_bloqueio: bool | None = None
     comprovante_contato_loja: bool | None = None
+    # Dos sistemas (tools). "nao_encontrado" guarda o número que o cliente deu.
+    contestacao: ContestacaoNoSistema | None = None
+    protocolo_nao_encontrado: str | None = None
+    cartao: CartaoNoSistema | None = None
+    cartao_nao_encontrado: str | None = None
+    # Havia tools de consulta na extração? Sem elas, não dá para saber se o cliente deu
+    # o protocolo (o número não é um campo extraído), então não se pede o protocolo.
+    consultou_sistemas: bool = False
 
 
 @dataclass(frozen=True)
@@ -232,6 +262,78 @@ def cartao_fora_do_cliente() -> Decisao:
     )
 
 
+def prazo_analise_contestacao(c: ContestacaoNoSistema, hoje: date) -> Decisao:
+    """Contestação já aberta, consultada no sistema: está dentro do prazo de resposta?"""
+    pol = "POL-CART-001"
+    abertura = data_br(c.data_abertura)
+    valores = {"protocolo": c.protocolo, "data_abertura": abertura, "status": c.status}
+    if c.status == "procedente":
+        return Decisao(
+            pol,
+            "Prazo de resposta",
+            "concluida_procedente",
+            f"A contestação {c.protocolo}, aberta em {abertura}, está concluída no sistema "
+            "como procedente (a favor do cliente).",
+            valores,
+        )
+    if c.status == "improcedente":
+        return Decisao(
+            pol,
+            "Crédito provisório",
+            "concluida_improcedente",
+            f"A contestação {c.protocolo}, aberta em {abertura}, está concluída no sistema "
+            "como improcedente (compra considerada legítima): o valor volta a ser cobrado "
+            "na fatura seguinte, e o cliente é avisado antes.",
+            valores,
+        )
+    limite = 60 if c.exterior else 30
+    vence = c.data_abertura + timedelta(days=limite)
+    dias = (hoje - c.data_abertura).days
+    n_dias = plural(dias, "dia", "dias")
+    onde = "com estabelecimento no exterior" if c.exterior else "nacional"
+    valores |= {"dias_em_analise": str(dias), "prazo_dias": str(limite), "vence_em": data_br(vence)}
+    if dias <= limite:
+        return Decisao(
+            pol,
+            "Prazo de resposta",
+            "dentro_do_prazo_de_resposta",
+            f"A contestação {c.protocolo} ({onde}) foi aberta em {abertura}, há {n_dias}, e "
+            f"está em análise: a análise final sai em até {limite} dias corridos, ou seja, "
+            f"até {data_br(vence)}.",
+            valores,
+        )
+    return Decisao(
+        pol,
+        "Prazo de resposta",
+        "prazo_de_resposta_vencido",
+        f"A contestação {c.protocolo} ({onde}) foi aberta em {abertura}, há {n_dias}, e "
+        f"ainda está em análise: passou do prazo de {limite} dias corridos, que venceu em "
+        f"{data_br(vence)}. A política não diz o que fazer nesse caso.",
+        valores,
+    )
+
+
+def contestacao_nao_encontrada(protocolo: str) -> Decisao:
+    return Decisao(
+        "SISTEMA",
+        "Consulta de contestação",
+        FALTA_DADO,
+        f"O protocolo {protocolo} não foi encontrado no sistema de contestações.",
+        {"protocolo": protocolo},
+        perguntar="Qual o número correto do protocolo?",
+    )
+
+
+def protocolo_faltando() -> Decisao:
+    return Decisao(
+        "SISTEMA",
+        "Consulta de contestação",
+        FALTA_DADO,
+        "Sem o número do protocolo não dá para consultar a contestação no sistema.",
+        perguntar="Qual o número do protocolo da contestação?",
+    )
+
+
 # --- POL-CART-002: perda, roubo ou clonagem ---------------------------------------
 
 
@@ -357,6 +459,37 @@ def desbloqueio() -> Decisao:
         "Bloqueio imediato",
         "nao_pode_desbloquear",
         "O bloqueio por perda, roubo ou clonagem é definitivo: o cartão não pode ser desbloqueado.",
+    )
+
+
+def situacao_cartao(c: CartaoNoSistema) -> Decisao:
+    if not c.bloqueado:
+        return Decisao(
+            "SISTEMA",
+            "Consulta de cartão",
+            "ativo",
+            f"O cartão final {c.final} está ativo no sistema (não está bloqueado).",
+            {"final": c.final},
+        )
+    motivo = f" por {c.motivo_bloqueio}" if c.motivo_bloqueio else ""
+    quando = f" em {data_br(c.data_bloqueio)}" if c.data_bloqueio else ""
+    return Decisao(
+        "SISTEMA",
+        "Consulta de cartão",
+        "bloqueado",
+        f"O cartão final {c.final} está bloqueado no sistema{motivo}{quando}.",
+        {"final": c.final, "motivo": c.motivo_bloqueio or "não informado"},
+    )
+
+
+def cartao_nao_encontrado(final: str) -> Decisao:
+    return Decisao(
+        "SISTEMA",
+        "Consulta de cartão",
+        FALTA_DADO,
+        f"Nenhum cartão com final {final} foi encontrado no sistema.",
+        {"final": final},
+        perguntar="Quais são os 4 últimos dígitos do cartão?",
     )
 
 
@@ -570,11 +703,24 @@ def decidir(f: Fatos, hoje: date) -> list[Decisao]:
         decisoes.append(prazo_contestacao(f.data_compra, hoje))
     if "credito_provisorio" in a or (nao_reconhecida and f.valor is not None):
         decisoes.append(credito_provisorio(f.valor, f.data_compra, hoje))
-    if "prazo_resposta_contestacao" in a or (nao_reconhecida and f.exterior is not None):
+    consultou_contestacao = f.contestacao or f.protocolo_nao_encontrado
+    if f.contestacao:
+        decisoes.append(prazo_analise_contestacao(f.contestacao, hoje))
+    elif f.protocolo_nao_encontrado:
+        decisoes.append(contestacao_nao_encontrada(f.protocolo_nao_encontrado))
+    elif "status_contestacao" in a and f.consultou_sistemas:
+        decisoes.append(protocolo_faltando())
+    if not consultou_contestacao and (
+        "prazo_resposta_contestacao" in a or (nao_reconhecida and f.exterior is not None)
+    ):
         decisoes.append(prazo_resposta_contestacao(f.exterior))
     if nao_reconhecida and f.cartao_com_cliente is False:
         decisoes.append(cartao_fora_do_cliente())
 
+    if f.cartao:
+        decisoes.append(situacao_cartao(f.cartao))
+    elif f.cartao_nao_encontrado:
+        decisoes.append(cartao_nao_encontrado(f.cartao_nao_encontrado))
     perda_roubo = f.tipo_caso == "perda_roubo_clonagem"
     momento_da_compra = (f.horas_antes_do_bloqueio, f.compra_depois_do_bloqueio)
     if "compras_antes_do_bloqueio" in a or any(m is not None for m in momento_da_compra):

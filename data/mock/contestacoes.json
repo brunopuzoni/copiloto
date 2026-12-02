@@ -1,0 +1,6 @@
+[
+  {"protocolo": "CT-2026-0412", "data_abertura": "2026-11-10", "data_compra": "2026-11-03", "valor": "450.00", "estabelecimento": "Loja Fictícia Eletrônicos", "exterior": false, "status": "em_analise"},
+  {"protocolo": "CT-2026-0388", "data_abertura": "2026-09-15", "data_compra": "2026-09-02", "valor": "1890.00", "estabelecimento": "Example Store Online", "exterior": true, "status": "em_analise"},
+  {"protocolo": "CT-2026-0350", "data_abertura": "2026-08-20", "data_compra": "2026-08-14", "valor": "120.50", "estabelecimento": "Restaurante Fictício", "exterior": false, "status": "procedente"},
+  {"protocolo": "CT-2026-0301", "data_abertura": "2026-07-01", "data_compra": "2026-06-25", "valor": "79.90", "estabelecimento": "Streaming Fictício", "exterior": false, "status": "improcedente"}
+]

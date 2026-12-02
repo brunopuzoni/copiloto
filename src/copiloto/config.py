@@ -48,6 +48,9 @@ class Settings(BaseSettings):
     # "O LLM extrai, as regras decidem" (ADR 0007): uma chamada curta extrai os dados do
     # caso e regras em código decidem prazos e valores, que entram no prompt como fatos.
     rag_regras: bool = True  # medido com o golden set (ADR 0007)
+    # Com as regras: a extração pode consultar os sistemas mock (protocolo, final do
+    # cartão) via tool calling (ADR 0008).
+    rag_ferramentas: bool = True
 
 
 @lru_cache

@@ -16,7 +16,14 @@ from pydantic import BaseModel, Field
 from copiloto.contradicoes import contradicoes
 from copiloto.embeddings import EmbeddingProvider
 from copiloto.extracao import ExtracaoCaso, extrair
-from copiloto.llm import ChatProvider, ChatResult, LLMOutputError, somar_uso
+from copiloto.llm import (
+    ChamadaFerramenta,
+    ChatProvider,
+    ChatResult,
+    Ferramenta,
+    LLMOutputError,
+    somar_uso,
+)
 from copiloto.prompts import FATOS_INSTRUCAO, REESCRITA_SYSTEM, SUGESTAO_SYSTEM
 from copiloto.regras import Decisao, data_br, decidir
 from copiloto.store import SearchResult, connect, get_documents, search, search_hybrid
@@ -210,6 +217,7 @@ class SugestaoGerada:
     extracao: ExtracaoCaso | None = None
     decisoes: list[Decisao] = field(default_factory=list)
     fatos: str = ""
+    chamadas: list[ChamadaFerramenta] = field(default_factory=list)  # tools na extração
 
     @property
     def avisos(self) -> list[str]:
@@ -246,6 +254,7 @@ def sugerir(
     reescrever: bool = False,
     regras: bool = False,
     hoje: date | None = None,
+    ferramentas: Sequence[Ferramenta] = (),
 ) -> SugestaoGerada:
     """O fluxo inteiro do RAG: busca, monta o prompt, chama o modelo e acha as citações.
 
@@ -264,11 +273,11 @@ def sugerir(
         uso_reescrita = reescrever_pergunta(chat, mensagem_cliente)
         consulta = consulta_de_busca(mensagem_cliente, uso_reescrita.text)
     hoje = hoje or date.today()
-    extracao, decisoes, uso_extracao = None, [], None
+    extracao, decisoes, uso_extracao, chamadas = None, [], None, []
     if regras:
         try:
-            extraida = extrair(chat, mensagem_cliente, hoje)
-            extracao, uso_extracao = extraida.extracao, extraida.uso
+            extraida = extrair(chat, mensagem_cliente, hoje, ferramentas)
+            extracao, uso_extracao, chamadas = extraida.extracao, extraida.uso, extraida.chamadas
             decisoes = decidir(extraida.fatos, hoje)
         except LLMOutputError:
             logger.warning("Falha na extração; seguindo sem os fatos decididos")
@@ -309,4 +318,5 @@ def sugerir(
         extracao=extracao,
         decisoes=decisoes,
         fatos=fatos,
+        chamadas=chamadas,
     )

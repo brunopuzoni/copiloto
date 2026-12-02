@@ -1,0 +1,5 @@
+[
+  {"final": "4821", "produto": "Exemplo Gold", "bloqueado": true, "motivo_bloqueio": "perda", "data_bloqueio": "2026-11-28"},
+  {"final": "7350", "produto": "Exemplo Platinum", "bloqueado": true, "motivo_bloqueio": "roubo", "data_bloqueio": "2026-11-30"},
+  {"final": "1199", "produto": "Exemplo Internacional", "bloqueado": false, "motivo_bloqueio": null, "data_bloqueio": null}
+]

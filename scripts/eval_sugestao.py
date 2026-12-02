@@ -23,6 +23,7 @@ from copiloto.evals import ResultadoCaso, avaliar_caso, load_golden
 from copiloto.juiz import Julgamento, build_juiz, descrever_problemas, julgar
 from copiloto.llm import ChatProvider, LLMOutputError, build_chat
 from copiloto.rag import PgRetriever, sugerir
+from copiloto.sistemas import SistemasMock
 
 EVAL_DIR = Path(__file__).resolve().parent.parent / "data" / "eval"
 # Data fixa para as rodadas serem comparáveis entre dias diferentes.
@@ -65,6 +66,12 @@ def main() -> None:
         default=settings.rag_regras,
         help="extrai os dados do caso e decide prazos e valores em código",
     )
+    parser.add_argument(
+        "--ferramentas",
+        action=argparse.BooleanOptionalAction,
+        default=settings.rag_ferramentas,
+        help="com --regras, a extração consulta os sistemas mock via tool calling",
+    )
     parser.add_argument("--juiz", action="store_true", help="julga a fidelidade com um LLM")
     parser.add_argument("--juiz-modelo", default=settings.juiz_model)
     parser.add_argument("--verbose", action="store_true", help="mostra os casos que falharam")
@@ -81,6 +88,7 @@ def main() -> None:
         documentos=args.documentos,
     )
 
+    ferramentas = SistemasMock.carregar().ferramentas() if args.ferramentas else []
     casos = load_golden(EVAL_DIR / "golden.jsonl")
     resultados: list[ResultadoCaso] = []
     julgamentos: list[Julgamento] = []
@@ -89,6 +97,7 @@ def main() -> None:
     print(" reescrita" if args.reescrever else "", end="")
     print(f" documentos={args.documentos}" if args.documentos else "", end="")
     print(" regras" if args.regras else "", end="")
+    print(" ferramentas" if args.regras and args.ferramentas else "", end="")
     print(f" juiz={args.juiz_modelo}" if juiz else "")
     print(f"{'caso':<28} recup citou fatos" + (" fiel" if juiz else ""))
     for caso in casos:
@@ -102,6 +111,7 @@ def main() -> None:
                 args.reescrever,
                 regras=args.regras,
                 hoje=hoje,
+                ferramentas=ferramentas,
             )
             julgamento = (
                 julgar(juiz, caso.pergunta, gerada.trechos, gerada.sugestao, gerada.fatos)
@@ -128,6 +138,14 @@ def main() -> None:
             "extracao": gerada.extracao.model_dump(mode="json") if gerada.extracao else None,
             "decisoes": [asdict(d) for d in gerada.decisoes],
             "fatos": gerada.fatos,
+            "chamadas": [
+                {
+                    "nome": c.nome,
+                    "entrada": c.entrada.model_dump(),
+                    "resultado": c.resultado.model_dump(mode="json"),
+                }
+                for c in gerada.chamadas
+            ],
         }
         linha = (
             f"{caso.id:<28} {marca(r.recuperou)}   {marca(r.citou)}   {marca(not r.fatos_faltando)}"
@@ -152,6 +170,8 @@ def main() -> None:
             print(f"    resposta: {gerada.sugestao.resposta_cliente}")
             print(f"    confirmar: {gerada.sugestao.confirmar_antes}")
             print(f"    trechos: {trechos}")
+            for c in gerada.chamadas:
+                print(f"    tool: {c.nome}({c.entrada.model_dump()})")
             for d in gerada.decisoes:
                 print(f"    regra: {d.politica} > {d.regra}: {d.resultado}")
             if r.secoes_faltando:
@@ -187,6 +207,7 @@ def main() -> None:
     sufixo += "-reesc" if args.reescrever else ""
     sufixo += f"-docs{args.documentos}" if args.documentos else ""
     sufixo += "-regras" if args.regras else ""
+    sufixo += "-tools" if args.regras and args.ferramentas else ""
     sufixo += "-juiz" if juiz else ""
     runs = EVAL_DIR / "runs"
     runs.mkdir(exist_ok=True)
