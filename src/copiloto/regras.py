@@ -567,13 +567,15 @@ def decidir(f: Fatos, hoje: date) -> list[Decisao]:
     if nao_reconhecida and f.cartao_com_cliente is False:
         decisoes.append(cartao_fora_do_cliente())
 
-    if "compras_antes_do_bloqueio" in a:
+    perda_roubo = f.tipo_caso == "perda_roubo_clonagem"
+    momento_da_compra = (f.horas_antes_do_bloqueio, f.compra_depois_do_bloqueio)
+    if "compras_antes_do_bloqueio" in a or any(m is not None for m in momento_da_compra):
         decisoes.append(
             responsabilidade_compras(
                 f.horas_antes_do_bloqueio, f.compra_depois_do_bloqueio, f.compartilhou_senha
             )
         )
-    if "segunda_via" in a:
+    if "segunda_via" in a or (perda_roubo and f.motivo_bloqueio):
         decisoes.append(segunda_via(f.motivo_bloqueio))
     if "cartao_provisorio" in a:
         decisoes.append(cartao_provisorio())

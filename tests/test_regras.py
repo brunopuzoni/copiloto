@@ -191,3 +191,15 @@ def test_routing_dispute_asks_for_the_store_receipt() -> None:
     fatos = Fatos(tipo_caso="produto_nao_entregue", assuntos=frozenset({"abrir_disputa"}))
     resultados = [(d.regra, d.resultado) for d in decidir(fatos, HOJE)]
     assert resultados == [("Prazos", FALTA_DADO), ("Contato prévio com a loja", FALTA_DADO)]
+
+
+def test_routing_block_rules_triggered_by_data() -> None:
+    # "Roubaram meu cartão e fizeram uma compra 2 dias antes de eu bloquear": o modelo
+    # não marcou assunto, mas o momento da compra e o motivo bastam para ligar as regras.
+    fatos = Fatos(
+        tipo_caso="perda_roubo_clonagem",
+        motivo_bloqueio="roubo",
+        horas_antes_do_bloqueio=48,
+        compartilhou_senha=False,
+    )
+    assert [d.resultado for d in decidir(fatos, HOJE)] == ["contestavel", "gratuita"]
