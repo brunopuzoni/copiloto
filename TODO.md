@@ -45,9 +45,12 @@ Roadmap de estudo, uma fase por vez. Cada fase termina com algo demonstrável e,
 
 Ponto de partida: as falhas que sobraram na Fase 1 são de regra, não de busca. O modelo lê a política certa e erra a conclusão (`cartao-virtual` inventou condição; `limite-apos-pagamento` trocou "em até 1 dia útil" por "assim que"). Por isso a Fase 2 começa pelo "LLM extrai, regras decidem".
 
-- [ ] Extração estruturada da mensagem do cliente (data da compra, valor, motivo, se reconhece a compra) e regras em código para os prazos e condições (90 dias, R$ 1.000, perda x roubo); medir com o golden set atual contra a linha de base da Fase 1
+- [x] Extração estruturada da mensagem do cliente (`extracao.py`: Haiku, todos os campos opcionais, datas relativas resolvidas em código) e regras em código para prazos e valores (`regras.py`, funções puras com testes de fronteira; dado que falta vira `falta_dado`, nunca chute). Ligado no `/sugestao` como `<fatos_decididos>` no conteúdo do usuário, `RAG_REGRAS=true` por padrão ([ADR 0007](docs/adr/0007-llm-extrai-regras-decidem.md))
+- [x] Medido com 38 casos (32 + 6 de fronteira de prazo e valor): passou 35/38 com regras nas 3 rodadas x 34–35/38 sem; fiel 33–35 x 31–35 (empate no ruído). Nos casos de fronteira, sem regras a resposta promete crédito provisório fora do prazo (e o juiz dá fiel); com regras, acerta prazo, data e crédito nas 3 rodadas. Custo do copiloto +55% (US$ 0,0105 → 0,0162 por rodada)
+- [ ] Eval da extração: campos esperados por caso no golden (um erro de extração vira fato errado com cara de certo; já aconteceu com cobrança recorrente x em dobro)
+- [ ] Checagem em código de que a resposta não contradiz os fatos decididos (o modelo ainda acrescenta condição em `cartao-virtual` às vezes)
 - [ ] Tool calling via Bedrock Converse API com sistemas mock (`consultar_contestacao`, `consultar_cartao`)
-- [ ] Padrão "LLM extrai, regras decidem": a tool retorna dado estruturado e uma regra determinística decide
+- [ ] Tool calling com as mesmas regras: a tool retorna dado estruturado do sistema (no lugar do que hoje vem da extração) e `regras.py` decide
 - [ ] Guardrails próprios: mascarar PII, recusar fora de escopo
 - [x] Golden set inicial: 14 casos em `data/eval/golden.jsonl` (2 fora do escopo) e checagens determinísticas: seção recuperada, citação e fatos por regex (`scripts/eval_sugestao.py`, resultados em `data/eval/runs/`)
 - [x] Golden set com 32 casos (3 fora do escopo, 1 com instrução injetada): com 14, 1 caso = 7 pontos percentuais e o ruído do juiz já mudava 2

@@ -1,6 +1,6 @@
 """Roda o golden set pelo mesmo fluxo do /sugestao, com o modelo de verdade.
 
-Gasta tokens: com 32 casos e k=5 sai por volta de US$ 0,012. Com --juiz, cada
+Gasta tokens: com 38 casos, k=5 e regras sai por volta de US$ 0,016. Com --juiz, cada
 sugestão também passa pelo LLM juiz (juiz.py), que confere a fidelidade aos trechos.
 Cada rodada é salva em data/eval/runs/ (fora do git) para comparar com as anteriores.
 

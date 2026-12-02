@@ -47,7 +47,7 @@ class Settings(BaseSettings):
     rag_documentos: int = 0
     # "O LLM extrai, as regras decidem" (ADR 0007): uma chamada curta extrai os dados do
     # caso e regras em código decidem prazos e valores, que entram no prompt como fatos.
-    rag_regras: bool = False
+    rag_regras: bool = True  # medido com o golden set (ADR 0007)
 
 
 @lru_cache
