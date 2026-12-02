@@ -133,3 +133,21 @@ def comparar_extracao(esperado: dict[str, Any], fatos: Fatos) -> dict[str, bool]
         else:
             acertos[campo] = _como_json(obtido) == valor
     return acertos
+
+
+# --- Limiar do job de eval no CI ---------------------------------------------------
+
+
+def limiares_nao_atingidos(
+    passou: int, fiel: int, min_passou: int | None, min_fiel: int | None, com_juiz: bool
+) -> list[str]:
+    """Mensagens dos limiares não atingidos; lista vazia = a rodada passa."""
+    falhas = []
+    if min_passou is not None and passou < min_passou:
+        falhas.append(f"passou {passou} < {min_passou}")
+    if min_fiel is not None:
+        if not com_juiz:
+            falhas.append("--min-fiel exige --juiz")
+        elif fiel < min_fiel:
+            falhas.append(f"fiel {fiel} < {min_fiel}")
+    return falhas

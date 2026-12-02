@@ -4,13 +4,22 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Manual only: runs the paid eval (needs the ANTHROPIC_API_KEY secret).
+  workflow_dispatch:
+    inputs:
+      min_passou:
+        description: "Minimum cases passing (of 42)"
+        default: "38"
+      min_fiel:
+        description: "Minimum cases judged faithful (of 42)"
+        default: "36"
 
 permissions:
   contents: read
 
 # A new push to the same branch cancels the run that is still going.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -56,3 +65,73 @@ jobs:
       # Tests use FakeChat and FakeEmbeddingProvider: no API key and no model download.
       - name: Tests
         run: uv run pytest -rs
+
+  # Golden set eval with the real model and the LLM judge: ~US$ 0.04 per run.
+  # Fails (exit 1) below the thresholds, so a prompt or rule change that makes
+  # answers worse shows up as a red run.
+  eval:
+    if: github.event_name == 'workflow_dispatch'
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: copiloto
+          POSTGRES_PASSWORD: copiloto
+          POSTGRES_DB: copiloto
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U copiloto"
+          --health-interval 5s
+          --health-retries 10
+
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      FASTEMBED_CACHE_PATH: ${{ github.workspace }}/.cache/fastembed
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Check secret
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::error::Add the ANTHROPIC_API_KEY repository secret to run the eval."
+            exit 1
+          fi
+
+      # The embedding model (~220 MB) is downloaded once and reused across runs.
+      - name: Cache embedding model
+        uses: actions/cache@v4
+        with:
+          path: .cache/fastembed
+          key: fastembed-paraphrase-multilingual-MiniLM-L12-v2  # change with embed_model
+
+      # The database starts empty in every run: load data/docs/ into pgvector.
+      - name: Ingest documents
+        run: uv run python scripts/ingest.py
+
+      - name: Eval with judge
+        run: >-
+          uv run python scripts/eval_sugestao.py --juiz --verbose
+          --min-passou ${{ inputs.min_passou }}
+          --min-fiel ${{ inputs.min_fiel }}
+
+      # The run file has each answer, the facts and the verdicts: download it to see why a case failed.
+      - name: Upload run
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-run
+          path: data/eval/runs/
+          if-no-files-found: ignore

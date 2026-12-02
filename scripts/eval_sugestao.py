@@ -7,19 +7,25 @@ Cada rodada é salva em data/eval/runs/ (fora do git) para comparar com as anter
 Com --regras, o LLM extrai os dados do caso e as regras em código decidem prazos e
 valores (ADR 0007). A data de referência é o "hoje" do caso no golden, ou HOJE_PADRAO.
 
+Com --min-passou e --min-fiel, termina com código 1 se ficar abaixo do limiar: é o que
+o job manual de eval no CI usa (.github/workflows/ci.yml). Caso com erro conta como falha.
+
 Uso: uv run python scripts/eval_sugestao.py [--k 5] [--busca hibrida] [--reescrever]
                                            [--documentos 2] [--regras] [--juiz] [--verbose]
+                                           [--min-passou 38] [--min-fiel 36]
 """
 
 import argparse
 import json
+import os
+import sys
 from dataclasses import asdict
 from datetime import date, datetime
 from pathlib import Path
 
 from copiloto.config import get_settings
 from copiloto.embeddings import get_fastembed_provider
-from copiloto.evals import ResultadoCaso, avaliar_caso, load_golden
+from copiloto.evals import ResultadoCaso, avaliar_caso, limiares_nao_atingidos, load_golden
 from copiloto.juiz import Julgamento, build_juiz, descrever_problemas, julgar
 from copiloto.llm import ChatProvider, LLMOutputError, build_chat
 from copiloto.rag import PgRetriever, sugerir
@@ -75,6 +81,8 @@ def main() -> None:
     parser.add_argument("--juiz", action="store_true", help="julga a fidelidade com um LLM")
     parser.add_argument("--juiz-modelo", default=settings.juiz_model)
     parser.add_argument("--verbose", action="store_true", help="mostra os casos que falharam")
+    parser.add_argument("--min-passou", type=int, help="falha (código 1) abaixo disto")
+    parser.add_argument("--min-fiel", type=int, help="falha (código 1) abaixo disto; exige --juiz")
     args = parser.parse_args()
 
     chat = build_chat(settings)
@@ -219,6 +227,23 @@ def main() -> None:
     out = runs / f"{datetime.now():%Y%m%d-%H%M%S}-k{args.k}-{args.busca}{sufixo}.json"
     out.write_text(json.dumps(registros, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"resultado salvo em {out.relative_to(EVAL_DIR.parent.parent)}")
+
+    passou = sum(r.passou for r in resultados)
+    fiel = sum(j.fiel for j in julgamentos)
+    falhas = limiares_nao_atingidos(passou, fiel, args.min_passou, args.min_fiel, bool(juiz))
+    resumo = os.environ.get("GITHUB_STEP_SUMMARY")
+    if resumo:
+        with open(resumo, "a", encoding="utf-8") as f:
+            f.write(f"## Eval do /sugestao\n\n- passou: {passou}/{total}\n")
+            if juiz:
+                f.write(f"- fiel: {fiel}/{total}\n")
+            f.write(f"- custo: US$ {custo + sum(j.uso.cost_usd for j in julgamentos):.4f}\n")
+            for falha in falhas:
+                f.write(f"- **abaixo do limiar**: {falha}\n")
+    if falhas:
+        for falha in falhas:
+            print(f"abaixo do limiar: {falha}", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":

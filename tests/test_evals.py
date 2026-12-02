@@ -4,7 +4,14 @@ from decimal import Decimal
 from pathlib import Path
 
 from copiloto.chunking import chunk_by_section, load_documents
-from copiloto.evals import Caso, avaliar_caso, comparar_extracao, load_golden, secoes_faltando
+from copiloto.evals import (
+    Caso,
+    avaliar_caso,
+    comparar_extracao,
+    limiares_nao_atingidos,
+    load_golden,
+    secoes_faltando,
+)
 from copiloto.llm import ChatResult
 from copiloto.rag import SugestaoGerada, SugestaoModelo
 from copiloto.regras import Fatos
@@ -110,3 +117,13 @@ def test_extraction_comparison_per_field() -> None:
         "motivo_bloqueio": False,
     }
     assert comparar_extracao({"assuntos": []}, fatos) == {"assuntos": False}
+
+
+def test_ci_thresholds() -> None:
+    assert limiares_nao_atingidos(38, 36, 38, 36, com_juiz=True) == []
+    assert limiares_nao_atingidos(37, 35, 38, 36, com_juiz=True) == [
+        "passou 37 < 38",
+        "fiel 35 < 36",
+    ]
+    assert limiares_nao_atingidos(40, 0, None, 36, com_juiz=False) == ["--min-fiel exige --juiz"]
+    assert limiares_nao_atingidos(0, 0, None, None, com_juiz=False) == []
