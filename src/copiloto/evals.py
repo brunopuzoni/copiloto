@@ -14,9 +14,13 @@ As checagens são automáticas e baratas (sem LLM como juiz por enquanto):
 import json
 import re
 from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 from copiloto.rag import SugestaoGerada
+from copiloto.regras import Fatos
 from copiloto.store import SearchResult
 
 
@@ -86,3 +90,46 @@ def avaliar_caso(caso: Caso, gerada: SugestaoGerada) -> ResultadoCaso:
         fatos_faltando=faltando,
         custo_usd=gerada.uso.cost_usd,
     )
+
+
+# --- Eval da extração ---------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class CasoExtracao:
+    id: str
+    mensagem: str
+    # Campo de Fatos -> valor esperado, em JSON: datas "AAAA-MM-DD", valor "1234.56".
+    # null = o campo tem que ficar vazio (data vaga, por exemplo). Campo ausente não é
+    # conferido. assuntos: os esperados têm que estar lá; lista vazia = nenhum.
+    esperado: dict[str, Any]
+    hoje: str | None = None
+
+
+def load_casos_extracao(path: Path) -> list[CasoExtracao]:
+    return [
+        CasoExtracao(**json.loads(linha))
+        for linha in path.read_text(encoding="utf-8").splitlines()
+        if linha.strip()
+    ]
+
+
+def _como_json(valor: object) -> object:
+    """date e Decimal no mesmo formato do jsonl, para comparar."""
+    if isinstance(valor, date):
+        return valor.isoformat()
+    if isinstance(valor, Decimal):
+        return f"{valor:.2f}"
+    return valor
+
+
+def comparar_extracao(esperado: dict[str, Any], fatos: Fatos) -> dict[str, bool]:
+    """Acerto por campo esperado."""
+    acertos: dict[str, bool] = {}
+    for campo, valor in esperado.items():
+        obtido = getattr(fatos, campo)
+        if campo == "assuntos":
+            acertos[campo] = set(valor) <= obtido if valor else not obtido
+        else:
+            acertos[campo] = _como_json(obtido) == valor
+    return acertos

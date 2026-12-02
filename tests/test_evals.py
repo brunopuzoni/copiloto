@@ -1,10 +1,13 @@
 import re
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 from copiloto.chunking import chunk_by_section, load_documents
-from copiloto.evals import Caso, avaliar_caso, load_golden, secoes_faltando
+from copiloto.evals import Caso, avaliar_caso, comparar_extracao, load_golden, secoes_faltando
 from copiloto.llm import ChatResult
 from copiloto.rag import SugestaoGerada, SugestaoModelo
+from copiloto.regras import Fatos
 from copiloto.store import SearchResult
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -81,3 +84,29 @@ def test_secoes_faltando_checks_only_the_search() -> None:
     assert secoes_faltando(caso, TRECHOS) == ["Bloqueio imediato"]
     assert secoes_faltando(Caso("y", "?", "POL-CART-001", [], []), TRECHOS) == ["POL-CART-001"]
     assert secoes_faltando(Caso("z", "?", None, [], []), TRECHOS) == []
+
+
+def test_extraction_comparison_per_field() -> None:
+    fatos = Fatos(
+        tipo_caso="compra_nao_reconhecida",
+        assuntos=frozenset({"prazo_contestacao", "credito_provisorio"}),
+        data_compra=date(2026, 11, 30),
+        valor=Decimal("1234.56"),
+    )
+    esperado = {
+        "tipo_caso": "compra_nao_reconhecida",
+        "assuntos": ["prazo_contestacao"],  # basta estar lá
+        "data_compra": "2026-11-30",
+        "valor": "1234.56",
+        "exterior": None,  # null esperado e nada extraído: acerto
+        "motivo_bloqueio": "perda",
+    }
+    assert comparar_extracao(esperado, fatos) == {
+        "tipo_caso": True,
+        "assuntos": True,
+        "data_compra": True,
+        "valor": True,
+        "exterior": True,
+        "motivo_bloqueio": False,
+    }
+    assert comparar_extracao({"assuntos": []}, fatos) == {"assuntos": False}
