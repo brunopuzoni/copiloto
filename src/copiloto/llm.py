@@ -329,7 +329,7 @@ class AnthropicChat:
             # modelo também conta no limite). O SDK tenta validar e o pydantic falha
             # antes de devolver a resposta, então o stop_reason não chega aqui.
             raise LLMOutputError(
-                f"JSON inválido na saída estruturada: {exc.errors()[0]['msg']}"
+                f"JSON inválido na saída estruturada ({output.__name__}): {exc.errors()[0]['msg']}"
             ) from exc
 
     def _structured(self, response: Any, usage: ChatResult | None = None) -> StructuredResult[Any]:

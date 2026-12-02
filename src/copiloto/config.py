@@ -27,7 +27,10 @@ class Settings(BaseSettings):
     # conferir frase a frase, e só roda nas avaliações, então o custo extra é pequeno.
     juiz_model: str = "claude-haiku-5-5"
     juiz_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
-    juiz_max_tokens: int = 2048
+    # 4096: o juiz chegou a 1.960 tokens de saída (raciocínio + lista de problemas) e
+    # cortava o JSON em ~1 caso por rodada com 2048 (2026-12-02, ADR 0009). O copiloto
+    # ficou em até ~550 e não precisa de mais. O limite só custa quando é usado.
+    juiz_max_tokens: int = 4096
 
     # Embeddings locais com fastembed (ADR 0003). Multilíngue, 384 dimensões, ~220 MB.
     embed_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
