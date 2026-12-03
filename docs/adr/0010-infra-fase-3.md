@@ -7,6 +7,11 @@
 ## Contexto
 Até a Fase 2 tudo roda no Mac: FastAPI, Postgres com pgvector no Docker, fastembed local e a API da Anthropic. A Fase 3 leva cada peça para a AWS. A conta é de estudo e não tem mais os 12 meses grátis, então o que cobra por hora ligado pesa mais do que o uso. O desenho precisa ser barato, subir e cair com um comando e continuar parecido com o que se usa em produção.
 
+## Diagrama
+![Arquitetura da Fase 3 na AWS](../arquitetura/copiloto-aws-fase3.svg)
+
+O [`copiloto-aws-fase3.drawio`](../arquitetura/copiloto-aws-fase3.drawio) abre e edita em app.diagrams.net. Para regenerar os dois arquivos (sobrescreve edições manuais), rode na raiz: `uv run python docs/arquitetura/gerar_diagrama.py`.
+
 ## Decisões
 1. **VPC em 2 AZs, sem NAT Gateway.** Subnets públicas (com rota para a internet) e isoladas (sem rota). S3 e DynamoDB são acessados por gateway endpoints, que são gratuitos. São 2 AZs porque o RDS exige subnets em pelo menos duas.
 2. **RDS PostgreSQL `db.t4g.micro`, single-AZ, com pgvector**, nas subnets isoladas. Só aceita conexão na 5432 vinda dos security groups da API e da Lambda de ingestão. `store.py` e os índices continuam iguais.

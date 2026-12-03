@@ -32,6 +32,8 @@ dev = [
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+# O gerador do diagrama é escrito em formato compacto.
+extend-exclude = ["docs/arquitetura/gerar_diagrama.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "ASYNC", "RUF"]

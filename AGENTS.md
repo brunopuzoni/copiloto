@@ -45,6 +45,8 @@ Guia para agentes de código neste repositório. Para humanos, comece pelo [READ
 `infra/`: projeto uv separado com a infra AWS em CDK ([ADR 0010](docs/adr/0010-infra-fase-3.md)).
 - `app.py`: ponto de entrada. `copiloto_infra/`: os stacks. `lambdas/`: o código das Lambdas. `tests/`: pytest.
 
+`docs/arquitetura/`: diagrama da Fase 3 na AWS (`.drawio` e `.svg`) e o script que gera os dois.
+
 `docs/adr/`: um ADR por decisão. `db/init.sql`: extensão vector. `.github/workflows/ci.yml`: checks e eval manual.
 
 ## Comandos
