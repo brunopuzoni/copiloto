@@ -40,5 +40,10 @@ select = ["E", "F", "I", "UP", "B", "SIM", "ASYNC", "RUF"]
 strict = true
 plugins = ["pydantic.mypy"]
 
+# O boto3 não publica tipos.
+[[tool.mypy.overrides]]
+module = "boto3"
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
