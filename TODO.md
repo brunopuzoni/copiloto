@@ -64,6 +64,11 @@ Ponto de partida: as falhas que sobraram na Fase 1 são de regra, não de busca.
 - [ ] (Opcional) Qdrant no Docker comparado ao pgvector com o golden set
 
 ## Fase 3: AWS de verdade
+Desenho e alternativas no [ADR 0010](docs/adr/0010-infra-fase-3.md).
+
+- [x] 3.0 Preparação: projeto CDK em `infra/` (uv próprio), `cdk bootstrap` em us-east-1 e ADR 0010
+- [x] 3.1 Primeiro stack (`copiloto-hello`): upload no S3 → Lambda que loga bucket e chave, com deploy, teste e `cdk destroy`
+- [ ] Rodar o lint e os testes do `infra/` no CI (hoje só o ruff da raiz cobre a pasta)
 - [ ] CDK (Python): VPC sem NAT Gateway, RDS, ECS Fargate, API Gateway, DynamoDB
 - [ ] Estado da conversa no DynamoDB (modelagem PK/SK, TTL)
 - [ ] Evento `atendimento.encerrado` → EventBridge → SQS (+DLQ) → Lambda de resumo/classificação

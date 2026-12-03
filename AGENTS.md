@@ -41,6 +41,9 @@ Guia para agentes de código neste repositório. Para humanos, comece pelo [READ
 - `eval/runs/`: rodadas salvas, fora do git.
 - `mock/`: dados dos sistemas mock.
 
+`infra/`: projeto uv separado com a infra AWS em CDK ([ADR 0010](docs/adr/0010-infra-fase-3.md)).
+- `app.py`: ponto de entrada. `copiloto_infra/`: os stacks. `lambdas/`: o código das Lambdas. `tests/`: pytest.
+
 `docs/adr/`: um ADR por decisão. `db/init.sql`: extensão vector. `.github/workflows/ci.yml`: checks e eval manual.
 
 ## Comandos
@@ -50,6 +53,15 @@ uv sync
 docker compose up -d                  # Postgres + pgvector
 uv run python scripts/ingest.py       # depois de mudar data/docs/ ou o chunking
 uv run pytest && uv run ruff check . && uv run ruff format --check . && uv run mypy src tests scripts
+```
+
+Infra (dentro de `infra/`, depois de `aws sso login --profile copiloto`):
+
+```bash
+uv run pytest && uv run ruff check . && uv run mypy .
+npx aws-cdk@latest diff --profile copiloto      # sempre antes do deploy: confira se algo cobra por hora
+npx aws-cdk@latest deploy HelloStack --profile copiloto
+npx aws-cdk@latest destroy HelloStack --profile copiloto
 ```
 
 Evals:
