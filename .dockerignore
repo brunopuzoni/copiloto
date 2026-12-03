@@ -1,0 +1,11 @@
+# Lista do que entra no build. O resto (.env, .venv, cdk.out) fica fora da imagem.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!src
+!scripts/eval_busca.py
+!data/eval/golden.jsonl
+!infra/lambdas/ingestao/Dockerfile
+!infra/.model-cache
+**/__pycache__
