@@ -26,6 +26,7 @@ Guia para agentes de código neste repositório. Para humanos, comece pelo [READ
 - `evals.py`: golden set, checagens determinísticas e limiares do CI.
 - `embeddings.py`: `EmbeddingProvider` (fastembed local) e o fake.
 - `store.py`: pgvector, com busca vetorial, full-text e híbrida (RRF).
+- `handlers/`: entradas das Lambdas (ingestão, migração, eval da busca) e a URL do RDS com token IAM ([ADR 0010](docs/adr/0010-infra-fase-3.md)).
 - `chunking.py`: parse das políticas em Markdown e chunking por seção.
 
 `scripts/`

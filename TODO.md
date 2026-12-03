@@ -68,6 +68,8 @@ Desenho e alternativas no [ADR 0010](docs/adr/0010-infra-fase-3.md).
 
 - [x] 3.0 Preparação: projeto CDK em `infra/` (uv próprio), `cdk bootstrap` em us-east-1 e ADR 0010
 - [x] 3.1 Primeiro stack (`copiloto-hello`): upload no S3 → Lambda que loga bucket e chave, com deploy, teste e `cdk destroy`
+- [ ] 3.2 Rede sem NAT + RDS com pgvector e login IAM (`copiloto-dados`): código e diff prontos, falta o deploy
+- [ ] 3.3 Ingestão S3 → Lambda (imagem Docker) → RDS: imagem e handlers testados localmente, falta testar na AWS e comparar o `eval_busca`
 - [ ] Rodar o lint e os testes do `infra/` no CI (hoje só o ruff da raiz cobre a pasta)
 - [ ] CDK (Python): VPC sem NAT Gateway, RDS, ECS Fargate, API Gateway, DynamoDB
 - [ ] Estado da conversa no DynamoDB (modelagem PK/SK, TTL)

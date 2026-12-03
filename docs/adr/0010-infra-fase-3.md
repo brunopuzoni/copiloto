@@ -1,6 +1,6 @@
 # ADR 0010: Desenho da infra da Fase 3
 
-- Status: aceito; os passos 3.0 e 3.1 foram executados, o resto ainda não foi implantado
+- Status: aceito; os passos 3.0 e 3.1 foram executados. O código do 3.2 e do 3.3 está pronto e testado localmente, ainda sem deploy
 - Data: 2026-12-03
 - Complementa: [ADR 0002](0002-bedrock-desde-o-inicio.md)
 
@@ -41,6 +41,30 @@ Os 0,5 GB do Fargate são um ponto de partida: o fastembed carrega o modelo na m
 - `copiloto-hello` (S3 → Lambda): deploy em 58 s. Um upload gerou o log da Lambda com 87 ms de init e 2,6 ms de execução, usando 33 MB.
 - `cdk destroy` removeu a stack, o bucket (com o arquivo dentro) e o log group da Lambda.
 
+## Passos 3.2 e 3.3: banco e ingestão (stack `copiloto-dados`)
+Como a Lambda isolada não alcança o Secrets Manager, o acesso ao RDS se divide em dois:
+- **Ingestão e eval entram com token IAM**, como `copiloto_app`. O token é assinado localmente com as credenciais da role, sem chamada de rede, e vale 15 minutos. O usuário só tem `SELECT`, `INSERT` e `DELETE` em `chunks`, e a role só pode gerar token para ele (`rds-db:connect`).
+- **Só a Lambda de migração usa a senha mestre.** Ela cria a extensão, a tabela e o `copiloto_app` com `GRANT rds_iam`, e é invocada à mão depois do deploy. A senha chega por dynamic reference do CloudFormation (`{{resolve:secretsmanager:...}}`).
+  - **Trade-off:** a senha não aparece no template, mas fica no env da função, legível por quem tem `lambda:GetFunctionConfiguration`. Vale para uma conta de uma pessoa, com banco apagado no fim do dia.
+  - **Alternativas:** um interface endpoint do Secrets Manager cobra por hora. Mandar a senha no payload do invoke exigiria lê-la no Mac.
+- **SSL com `sslmode=require`:** criptografa, mas não confere o certificado do banco. `verify-full` pediria o bundle de CAs do RDS na imagem. Fica para produção.
+
+A imagem é uma só, e cada função troca o `CMD`. Os handlers ficam em `copiloto.handlers`, e não em `infra/`, para o mypy e os testes do CI os cobrirem. O `.dockerignore` é uma lista do que entra, então o `.env` fica fora. O eval roda o próprio `scripts/eval_busca.py` dentro da VPC, sem cópia da lógica.
+
+**O modelo vem do cache do Mac, e não de um download no build.** A rede deste Mac passa por inspeção TLS corporativa (Netskope), e o container não confia nessa CA. Desligar a verificação ou pôr a CA na imagem seria pior. O cache fica em `infra/.model-cache/` (fora do git), e os arquivos grandes foram conferidos pelo SHA-256 que dá nome a eles. Para recriar:
+
+```bash
+mkdir -p infra/.model-cache
+cp -R "${TMPDIR}fastembed_cache/models--Qdrant--paraphrase-multilingual-MiniLM-L12-v2-onnx-Q" infra/.model-cache/
+```
+
+Medições locais (2026-12-03; as da AWS entram depois do deploy):
+- imagem ARM: 1,67 GB pelo `docker image inspect`; sem rede e com disco só leitura, o modelo carrega e gera um vetor em 1,6 s;
+- num Postgres descartável, entrando como `copiloto_app`: 29 chunks, e reprocessar os 6 arquivos manteve 29;
+- `eval_busca` pelo handler: 33/38 na vetorial e 35/38 na híbrida 0,5, igual ao script local.
+
+O `cdk diff` por template mostra como recursos cobrados com o tempo só o RDS com o disco e o segredo do Secrets Manager (US$ 0,40 por mês, proporcional). Os dois endpoints são do tipo Gateway, e não há NAT, ALB nem Multi-AZ.
+
 ## Consequências
 - **Roles criadas pelo CDK são o padrão de permissão.** O `grant_read` gerou leitura só daquele bucket, e o S3 ganhou permissão de invocar só aquela Lambda.
 - **O bootstrap usa a policy de execução padrão, `AdministratorAccess`**, para o CloudFormation. É aceitável numa conta de estudo de uma pessoa; num time, seria restrita.
@@ -48,5 +72,4 @@ Os 0,5 GB do Fargate são um ponto de partida: o fastembed carrega o modelo na m
 - **A task da API tem IP público**, então o security group vira a única barreira. Uma regra aberta por engano expõe a API sem passar pelo API Gateway.
 
 ## A decidir
-- **Passo 3.2/3.3, senha do RDS na Lambda de ingestão.** O CDK guarda a senha no Secrets Manager, que a Lambda isolada não alcança sem um interface endpoint, e esse cobra por hora. A opção a testar primeiro é a autenticação IAM do RDS, em que o token é assinado localmente.
 - **Passo 3.4, destino do VPC Link.** Sem ALB, o HTTP API precisa encontrar a task pelo Cloud Map, que tem um custo pequeno a conferir.
