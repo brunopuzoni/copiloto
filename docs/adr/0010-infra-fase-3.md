@@ -1,6 +1,6 @@
 # ADR 0010: Desenho da infra da Fase 3
 
-- Status: aceito; os passos 3.0 e 3.1 foram executados. O código do 3.2 e do 3.3 está pronto e testado localmente, ainda sem deploy
+- Status: aceito; os passos 3.0 a 3.3 foram executados e a stack foi destruída no fim
 - Data: 2026-12-03
 - Complementa: [ADR 0002](0002-bedrock-desde-o-inicio.md)
 
@@ -58,17 +58,34 @@ mkdir -p infra/.model-cache
 cp -R "${TMPDIR}fastembed_cache/models--Qdrant--paraphrase-multilingual-MiniLM-L12-v2-onnx-Q" infra/.model-cache/
 ```
 
-Medições locais (2026-12-03; as da AWS entram depois do deploy):
+Medições locais (2026-12-03):
 - imagem ARM: 1,67 GB pelo `docker image inspect`; sem rede e com disco só leitura, o modelo carrega e gera um vetor em 1,6 s;
 - num Postgres descartável, entrando como `copiloto_app`: 29 chunks, e reprocessar os 6 arquivos manteve 29;
 - `eval_busca` pelo handler: 33/38 na vetorial e 35/38 na híbrida 0,5, igual ao script local.
+
+Medições na AWS (2026-12-03, Lambdas com 2 GB):
+
+| medida | valor |
+|---|---|
+| imagem no ECR (comprimida) | 517 MB |
+| deploy / destroy da stack | 10 min / 21 min |
+| migração, primeira execução | init estourou os 10 s e a execução levou 58 s |
+| ingestão a frio (6 Lambdas em paralelo) | 12 a 24 s por arquivo |
+| ingestão a quente | 1,0 a 1,5 s por arquivo |
+| memória usada | ~1,0 GB de 2 GB |
+| chunks | 29; com o reenvio dos 6 arquivos, continua 29 |
+| `pgvector` | 0.8.1 no RDS, 0.8.7 no Docker local |
+
+- **O cold start é o motivo de a API não ir para a Lambda.** O init estourou os 10 s em parte das execuções, e aí o Lambda inicializa de novo, dentro da invocação. Para ingestão assíncrona, tudo bem.
+- **A busca híbrida depende da ordem de ingestão.** Com as 6 Lambdas gravando em paralelo, a híbrida 0,5 deu 33/38, contra 35/38 local; a vetorial deu 33/38 nos dois. Reenviando os arquivos um a um, na ordem local, o RDS voltou a 35/38 e todas as colunas de acertos ficaram iguais. A explicação provável é o desempate por `id` no `search_text` e no `search_hybrid`, já que o `id` muda com a ordem de gravação. Então parte da vantagem da híbrida no golden set vem da ordem, e não da qualidade. Desempatar por `doc_id` e `chunk_index` deixaria o resultado reproduzível. Falta medir.
+- **O destroy demorou por causa das interfaces de rede das Lambdas**, que a AWS libera devagar.
 
 O `cdk diff` por template mostra como recursos cobrados com o tempo só o RDS com o disco e o segredo do Secrets Manager (US$ 0,40 por mês, proporcional). Os dois endpoints são do tipo Gateway, e não há NAT, ALB nem Multi-AZ.
 
 ## Consequências
 - **Roles criadas pelo CDK são o padrão de permissão.** O `grant_read` gerou leitura só daquele bucket, e o S3 ganhou permissão de invocar só aquela Lambda.
 - **O bootstrap usa a policy de execução padrão, `AdministratorAccess`**, para o CloudFormation. É aceitável numa conta de estudo de uma pessoa; num time, seria restrita.
-- **O destroy não apaga tudo.** As Lambdas auxiliares do CDK (esvaziar o bucket, ligar a notificação) criam os próprios log groups, sem expiração. Ficam vazios ou quase, mas sobram a cada deploy.
+- **O destroy não apaga tudo.** As Lambdas auxiliares do CDK (esvaziar o bucket, ligar a notificação, restringir o security group padrão) criam os próprios log groups, sem expiração. Ficam vazios ou quase, mas sobram a cada deploy.
 - **A task da API tem IP público**, então o security group vira a única barreira. Uma regra aberta por engano expõe a API sem passar pelo API Gateway.
 
 ## A decidir

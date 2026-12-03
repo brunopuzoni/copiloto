@@ -68,13 +68,14 @@ Desenho e alternativas no [ADR 0010](docs/adr/0010-infra-fase-3.md).
 
 - [x] 3.0 Preparação: projeto CDK em `infra/` (uv próprio), `cdk bootstrap` em us-east-1 e ADR 0010
 - [x] 3.1 Primeiro stack (`copiloto-hello`): upload no S3 → Lambda que loga bucket e chave, com deploy, teste e `cdk destroy`
-- [ ] 3.2 Rede sem NAT + RDS com pgvector e login IAM (`copiloto-dados`): código e diff prontos, falta o deploy
-- [ ] 3.3 Ingestão S3 → Lambda (imagem Docker) → RDS: imagem e handlers testados localmente, falta testar na AWS e comparar o `eval_busca`
+- [x] 3.2 Rede sem NAT + RDS com pgvector e login IAM (`copiloto-dados`): deploy, migração e `cdk destroy`
+- [x] 3.3 Ingestão S3 → Lambda (imagem Docker) → RDS: 29 chunks, sem duplicar no reenvio, e `eval_busca` rodando na VPC
+- [ ] Desempate da busca por `doc_id` e `chunk_index` em vez de `id`: a híbrida 0,5 vai de 35/38 a 33/38 só por mudar a ordem de ingestão ([ADR 0010](docs/adr/0010-infra-fase-3.md))
 - [ ] Rodar o lint e os testes do `infra/` no CI (hoje só o ruff da raiz cobre a pasta)
 - [ ] CDK (Python): VPC sem NAT Gateway, RDS, ECS Fargate, API Gateway, DynamoDB
 - [ ] Estado da conversa no DynamoDB (modelagem PK/SK, TTL)
 - [ ] Evento `atendimento.encerrado` → EventBridge → SQS (+DLQ) → Lambda de resumo/classificação
-- [ ] Ingestão via S3 event → Lambda
+- [x] Ingestão via S3 event → Lambda
 - [ ] Idempotência e retry no consumidor (o que acontece se a Lambda processar 2x?)
 - [ ] Bedrock chamado por role IAM, sem access key no código
 - [ ] Bedrock Guardrails vs guardrails próprios, medido com o golden set
